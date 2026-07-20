@@ -317,6 +317,9 @@
   .attend-table th.sun,.attend-table td.sun{background:var(--red-bg);}
   .attend-table td.past-ky{background:#EAE4D5 !important;}
   .attend-table td.past-ky input{accent-color:#B0A78F;opacity:0.7;}
+  .attend-table td.locked-day{background:var(--paper-dim);}
+  .attend-table td.locked-day input{opacity:0.55;cursor:not-allowed;}
+  .attend-table td.locked-day .absent-x{opacity:0.55;cursor:not-allowed;}
   .attend-table td.absent-day{background:var(--red-bg);}
   .absent-x{color:var(--red);font-weight:800;font-size:14px;cursor:pointer;display:inline-block;}
   .attend-table td input[type=checkbox]{width:15px;height:15px;accent-color:var(--gold);margin:7px 0;}
@@ -736,6 +739,7 @@ let ST = {
   expandedTimetableClass: null,
   classRosterFilter: 'all',
   expandedClassRoster: null,
+  collapsedClassCategories: {},
   modal:null
 };
 
@@ -1260,25 +1264,87 @@ function renderDashboard(){
 }
 
 /* ================= CLASSES ================= */
+const CLASS_CATEGORIES = [
+  {id:'piano', label:'Lớp Piano', icon:'🎹'},
+  {id:'guitar', label:'Lớp Guitar', icon:'🎸'},
+  {id:'ve', label:'Lớp Vẽ', icon:'🎨'},
+  {id:'nhay', label:'Lớp Nhảy', icon:'💃'},
+  {id:'mua', label:'Lớp Múa', icon:'🩰'},
+  {id:'covua', label:'Cờ Vua', icon:'♟️'},
+  {id:'khac', label:'Hoạt động khác', icon:'✨'},
+];
+function classCategoryInfo(id){ return CLASS_CATEGORIES.find(x=>x.id===id) || CLASS_CATEGORIES[CLASS_CATEGORIES.length-1]; }
+// Đoán nhóm lớp dựa theo TÊN LỚP — dùng khi lớp chưa có sẵn trường "category" (VD: dữ liệu nhập từ file
+// sao lưu cũ, tạo trước khi có tính năng phân nhóm) để tự xếp đúng vào thư mục phù hợp thay vì rơi hết
+// vào "Hoạt động khác".
+function inferClassCategory(name){
+  const n = (name||'').toLowerCase();
+  if(n.includes('piano')) return 'piano';
+  if(n.includes('guitar')) return 'guitar';
+  if(n.includes('vẽ') || n.includes('hội hoạ') || n.includes('mỹ thuật')) return 've';
+  if(n.includes('nhảy') || n.includes('dance')) return 'nhay';
+  if(n.includes('múa')) return 'mua';
+  if(n.includes('cờ vua') || n.includes('chess')) return 'covua';
+  return null;
+}
+// Trả về đúng nhóm của 1 lớp — ưu tiên nhóm đã đặt sẵn, nếu chưa có thì thử đoán theo tên, cuối cùng mới
+// rơi về "Hoạt động khác". Dùng hàm này ở MỌI nơi cần biết nhóm của lớp, thay vì tự viết "c.category||'khac'".
+function classCategoryOf(c){
+  return c.category || inferClassCategory(c.name) || 'khac';
+}
+// Trả về HTML tên các giáo viên của 1 lớp, tô màu theo vai trò: giáo viên CHÍNH màu đỏ,
+// giáo viên TRỢ GIẢNG màu xanh — dùng chung ở mọi nơi hiển thị tên giáo viên theo lớp.
+function renderClassTeachersHTML(c){
+  const ts = teachersOfClass(c);
+  if(ts.length===0) return 'Chưa gán GV';
+  const assistantIds = c.assistantTeacherIds || [];
+  return ts.map(t=>{
+    const isAssistant = assistantIds.includes(t.id);
+    const color = isAssistant ? 'var(--teal)' : 'var(--red)';
+    return `<span style="color:${color};font-weight:600;">${esc(t.name)}</span>`;
+  }).join(', ');
+}
+// Giống hệt renderClassTeachersHTML nhưng mỗi tên giáo viên bấm vào sẽ nhảy thẳng đến bảng chấm công
+// của đúng thầy cô đó — dùng riêng cho bảng "Điểm danh các lớp".
+function renderClassTeachersClickableHTML(c){
+  const ts = teachersOfClass(c);
+  if(ts.length===0) return 'Chưa gán GV';
+  const assistantIds = c.assistantTeacherIds || [];
+  return ts.map(t=>{
+    const isAssistant = assistantIds.includes(t.id);
+    const color = isAssistant ? 'var(--teal)' : 'var(--red)';
+    return `<span style="color:${color};font-weight:600;text-decoration:underline;text-decoration-color:${color};cursor:pointer;" onclick="event.stopPropagation();App.openTeacher('${t.id}')">${esc(t.name)}</span>`;
+  }).join(', ');
+}
+
 function renderClasses(){
+  const collapsedCats = ST.collapsedClassCategories || {};
   return `
     <button class="btn btn-outline btn-block" style="margin-bottom:2px;" onclick="App.setTab('allAttendance')">📅 LỊCH DẠY CÁC LỚP TRONG THÁNG</button>
     <div style="text-align:center;font-size:12px;font-weight:700;color:var(--red);margin-bottom:18px;">Phải tích hàng ngày</div>
-    <div class="section-title">Danh sách lớp<span class="rule"></span></div>
-    ${DB.classes.length===0 ? `<div class="empty"><span class="big">▤</span>Chưa có lớp học nào<br>Nhấn nút phía dưới để thêm lớp đầu tiên</div>` :
-      DB.classes.map(c=>{
-        const ts = teachersOfClass(c);
-        const n = studentsOfClass(c.id).length;
-        return `<div class="list-item" onclick="App.openClass('${c.id}')">
-          <div class="li-main">
-            <div class="name">${esc(c.name)}</div>
-            <div class="meta">${ts.length?esc(ts.map(t=>t.name).join(', ')):'Chưa gán GV'} ${c.schedule?' · '+esc(c.schedule):''}${c.startTime&&c.endTime?` · ${c.startTime}–${c.endTime}`:''}</div>
-          </div>
-          <div class="li-right"><span class="chip">${n} học viên</span><span class="arrow">›</span></div>
-        </div>`;
-      }).join('')
-    }
-    <button class="btn btn-primary btn-block" style="margin-top:14px;" onclick="App.openModal('classForm')">+ Thêm lớp học mới</button>
+    <div class="attend-hint" style="margin-top:-8px;">🔴 Tên đỏ = giáo viên chính &nbsp;·&nbsp; 🔵 Tên xanh = giáo viên trợ giảng</div>
+    ${CLASS_CATEGORIES.map(cat=>{
+      const classesInCat = DB.classes.filter(c=>classCategoryOf(c)===cat.id);
+      const isCollapsed = collapsedCats[cat.id] !== false; // mặc định thu gọn (đóng)
+      return `
+      <div class="section-title clickable-section" onclick="App.toggleClassCategory('${cat.id}')" style="margin-top:20px;">
+        ${cat.icon} ${cat.label} (${classesInCat.length})<span class="rule"></span><span class="section-toggle-arrow">${isCollapsed?'▸':'▾'}</span>
+      </div>
+      ${isCollapsed ? '' : (classesInCat.length===0 ? `<div class="empty" style="padding:18px 10px;">Chưa có lớp nào trong nhóm này</div>` :
+        classesInCat.map(c=>{
+          const n = studentsOfClass(c.id).length;
+          return `<div class="list-item" onclick="App.openClass('${c.id}')">
+            <div class="li-main">
+              <div class="name">${esc(c.name)}</div>
+              <div class="meta">${renderClassTeachersHTML(c)} ${c.schedule?' · '+esc(c.schedule):''}${c.startTime&&c.endTime?` · ${c.startTime}–${c.endTime}`:''}</div>
+            </div>
+            <div class="li-right"><span class="chip">${n} học viên</span><span class="arrow">›</span></div>
+          </div>`;
+        }).join(''))
+      }
+      ${isCollapsed ? '' : `<button class="btn btn-gold btn-block btn-sm" style="margin-top:6px;" onclick="App.openModal('classForm', null, null, '${cat.id}')">+ Thêm lớp vào nhóm "${cat.label}"</button>`}`;
+    }).join('')}
+    <button class="btn btn-primary btn-block" style="margin-top:18px;" onclick="App.openModal('classForm')">+ Thêm lớp học mới</button>
   `;
 }
 
@@ -1300,7 +1366,7 @@ function renderClassDetail(){
   return `
     <div class="card">
       <div class="field-row">
-        <div><div class="lbl" style="font-size:11px;color:var(--ink-soft);font-weight:700;">GIÁO VIÊN PHỤ TRÁCH</div><div style="font-weight:700;margin-top:2px;">${ts.length?esc(ts.map(t=>t.name).join(', ')):'—'}</div></div>
+        <div><div class="lbl" style="font-size:11px;color:var(--ink-soft);font-weight:700;">GIÁO VIÊN PHỤ TRÁCH</div><div style="font-weight:700;margin-top:2px;">${renderClassTeachersHTML(c)}</div></div>
       </div>
       ${c.schedule||c.sessionDuration||c.startTime?`<div style="margin-top:10px;font-size:13px;color:var(--ink-soft);">🗓 ${esc(c.schedule||'—')}${c.startTime&&c.endTime?` · 🕐 ${c.startTime}–${c.endTime}`:''}${c.sessionDuration?` (${c.sessionDuration} phút/buổi)`:''}</div>`:''}
       ${c.room?`<div style="margin-top:4px;font-size:13px;color:var(--ink-soft);">📍 ${esc(c.room)}</div>`:''}
@@ -1353,7 +1419,7 @@ function renderTimetable(){
             <span class="arrow">${expanded?'▾':'▸'}</span>
           </div>
           ${expanded ? `
-          <div class="meta" style="margin-top:8px;">🧑‍🏫 ${ts.length?esc(ts.map(t=>t.name).join(', ')):'Chưa gán giáo viên'}</div>
+          <div class="meta" style="margin-top:8px;">🧑‍🏫 ${renderClassTeachersHTML(c)}</div>
           <div class="meta" style="margin-top:3px;">🗓 ${c.schedule?esc(c.schedule):'Chưa đặt lịch'}${c.startTime&&c.endTime?` &nbsp;·&nbsp; ⏰ ${c.startTime}–${c.endTime}`:''}</div>
           ${c.room?`<div class="meta" style="margin-top:3px;">📍 Phòng ${esc(c.room)}</div>`:''}
           ` : ''}
@@ -1459,7 +1525,7 @@ function renderClassAttendanceFolder(c, students, ym){
       <input type="date" onchange="if(this.value){ App.openClassDayDetail('${c.id}', this.value); this.value=''; }">
     </div>
     ${students.length>0&&canPrint()?`<button class="btn btn-outline btn-block" style="margin-bottom:12px;" onclick="App.printClassAttendance('${c.id}')">🖨 In / Xuất PDF điểm danh ${monthLabel(ym).toLowerCase()}</button>`:''}
-    <div class="attend-hint">Tích vào từng ngày học viên có mặt — cột "Tổng" bên phải tự cộng dồn số ngày học trong tháng. Hoặc chọn "Xem theo 1 ngày bất kỳ" ở trên để mở nhanh đúng 1 ngày (kể cả ngày ở tháng khác) và đánh dấu đi học/nghỉ học từng em.</div>
+    <div class="attend-hint">Tích vào từng ngày học viên có mặt — cột "Tổng" bên phải tự cộng dồn số ngày học trong tháng. <b>Ngày nào đã được xử lý qua "Điểm danh các lớp"</b> (ô nền xám) sẽ khoá lại, không sửa được ở đây nữa — quay lại "Điểm danh các lớp" → bấm vào đúng ngày đó để sửa. Hoặc chọn "Xem theo 1 ngày bất kỳ" ở trên để mở nhanh đúng 1 ngày (kể cả ngày ở tháng khác) và đánh dấu đi học/nghỉ học từng em.</div>
     ${renderAttendanceTable(c, students, ym)}
   `;
 }
@@ -1556,7 +1622,7 @@ function renderAllAttendance(){
     return `<tr>
       <td class="sticky-col mgmt-stt">${i+1}</td>
       <td class="cls-col mgmt-cls" onclick="App.openClassAttendance('${c.id}')" style="cursor:pointer;text-decoration:underline;text-decoration-color:var(--line);">${esc(c.name)}</td>
-      <td class="mgmt-gv">${ts.length?esc(ts.map(t=>t.name).join(', ')):'— chưa gán'}</td>
+      <td class="mgmt-gv">${renderClassTeachersClickableHTML(c)}</td>
       <td class="mgmt-time">${esc(c.schedule||'—')}${c.sessionDuration?` · ${c.sessionDuration}p`:''}</td>
       ${cells}
       <td class="total">${total}</td>
@@ -1811,6 +1877,7 @@ function renderAttendanceTable(c, students, ym){
   for(let d=1; d<=nd; d++) theadDays += `<th class="${isSun(d)?'sun':''}"><span class="th-wd">${WD[new Date(`${ym}-${String(d).padStart(2,'0')}T00:00:00`).getDay()]}</span>${d}</th>`;
 
   let grandTotal = 0;
+  const classSessionDates = new Set(DB.sessions.filter(s=>s.classId===c.id).map(s=>s.date));
   const bodyRows = students.map(s=>{
     const k = kyInfoFor(s);
     const allDates = DB.attendance.filter(a=>a.studentId===s.id).map(a=>a.date).sort();
@@ -1823,10 +1890,14 @@ function renderAttendanceTable(c, students, ym){
       if(present) total++;
       const dateIdx = present ? allDates.indexOf(dateStr) : -1;
       const isPastKy = present && dateIdx !== -1 && dateIdx < kyStartIdx;
-      cells += `<td class="${isSun(d)?'sun':''}${isPastKy?' past-ky':''}${absent?' absent-day':''}"${isPastKy?' title="Buổi thuộc khoá trước, đã hoàn thành — khoá đã tính học phí nên không sửa được nữa"':''}>${
+      const isLocked = !isPastKy && classSessionDates.has(dateStr);
+      const lockTitle = isPastKy
+        ? 'Buổi thuộc khoá trước, đã hoàn thành — khoá đã tính học phí nên không sửa được nữa'
+        : (isLocked ? 'Ngày này đã được xử lý ở "Điểm danh các lớp" — quay lại đó (bấm vào ô ngày của lớp) để sửa.' : '');
+      cells += `<td class="${isSun(d)?'sun':''}${isPastKy?' past-ky':''}${isLocked?' locked-day':''}${absent?' absent-day':''}"${lockTitle?` title="${lockTitle}"`:''}>${
         absent
-          ? `<span class="absent-x" onclick="App.clearAbsent('${s.id}','${dateStr}')" title="Đã đánh dấu nghỉ học — bấm để bỏ">✕</span>`
-          : `<input type="checkbox" ${present?'checked':''} ${isPastKy?'disabled':''} onchange="App.toggleAttendance('${s.id}','${dateStr}', this.checked)">`
+          ? `<span class="absent-x" ${isLocked?'':`onclick="App.clearAbsent('${s.id}','${dateStr}')"`}>✕</span>`
+          : `<input type="checkbox" ${present?'checked':''} ${(isPastKy||isLocked)?'disabled':''} onchange="App.toggleAttendance('${s.id}','${dateStr}', this.checked)">`
       }</td>`;
     }
     grandTotal += total;
@@ -2243,6 +2314,25 @@ function renderFinanceReport(){
   `;
 }
 
+function modalWipeAttendanceForm(){
+  return `<div class="overlay" onclick="App.closeModalBg(event)"><div class="modal" onclick="event.stopPropagation()">
+    <h2>🗑 Xoá điểm danh của 1 lớp</h2>
+    <p style="font-size:12.5px;color:var(--ink-soft);margin:-6px 0 14px;">Xoá toàn bộ lịch sử điểm danh (đi học/nghỉ học/buổi dạy) của đúng lớp được chọn — <b>không xoá lớp, không xoá học viên</b>, chỉ xoá lịch sử điểm danh để làm lại từ đầu. Không thể hoàn tác.</p>
+    ${DB.classes.length===0 ? `<div class="empty">Chưa có lớp học nào</div>` : `
+    <div class="field">
+      <label>Chọn lớp</label>
+      <select id="f_wipeClassId">
+        ${DB.classes.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')}
+      </select>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-outline" onclick="App.closeModal()">Huỷ</button>
+      <button class="btn btn-danger" onclick="App.wipeClassAttendance(document.getElementById('f_wipeClassId').value)">Xoá điểm danh lớp này</button>
+    </div>
+    `}
+  </div></div>`;
+}
+
 function modalClassDayDetail(classId, date){
   const c = classById(classId);
   if(!c) return `<div class="overlay" onclick="App.closeModalBg(event)"><div class="modal"><div class="empty">Không tìm thấy lớp</div></div></div>`;
@@ -2535,7 +2625,12 @@ function renderSettings(){
     ${isDirector() ? `
     <div class="section-title">Vùng nguy hiểm<span class="rule"></span></div>
     <div class="card">
-      <button class="btn btn-danger btn-block" onclick="App.wipeAll()">Xoá toàn bộ dữ liệu</button>
+      <p style="font-size:12px;color:var(--ink-soft);margin:0 0 12px;">Các thao tác dưới đây <b>không thể hoàn tác</b>. Nên xuất file sao lưu trước khi thực hiện.</p>
+      <button class="btn btn-outline btn-block" style="margin-bottom:8px;color:var(--red);border-color:var(--red);" onclick="App.openModal('wipeAttendanceForm')">🗑 Xoá điểm danh của 1 lớp cụ thể...</button>
+      <button class="btn btn-outline btn-block" style="margin-bottom:8px;color:var(--red);border-color:var(--red);" onclick="App.wipeAllClasses()">🗑 Xoá toàn bộ dữ liệu các lớp</button>
+      <button class="btn btn-outline btn-block" style="margin-bottom:8px;color:var(--red);border-color:var(--red);" onclick="App.wipeAllTeachers()">🗑 Xoá toàn bộ dữ liệu giáo viên</button>
+      <button class="btn btn-outline btn-block" style="margin-bottom:14px;color:var(--red);border-color:var(--red);" onclick="App.wipeLeadership()">🗑 Xoá toàn bộ thành viên ban quản lý</button>
+      <button class="btn btn-danger btn-block" onclick="App.wipeAll()">Xoá TOÀN BỘ dữ liệu</button>
     </div>
     ` : ''}
 
@@ -2556,7 +2651,7 @@ function renderSettings(){
 function renderModal(){
   const m = ST.modal;
   if(!m) return '';
-  if(m.type==='classForm') return modalClassForm(m.id);
+  if(m.type==='classForm') return modalClassForm(m.id, m.extra);
   if(m.type==='teacherForm') return modalTeacherForm(m.id);
   if(m.type==='studentForm') return modalStudentForm(m.id, m.classId);
   if(m.type==='receiptView') return modalReceiptView(m.id, m.classId);
@@ -2572,23 +2667,38 @@ function renderModal(){
   if(m.type==='manageStudentsForm') return modalManageStudentsForm(m.id);
   if(m.type==='expenseForm') return modalExpenseForm(m.id);
   if(m.type==='classDayDetail') return modalClassDayDetail(m.classId, m.date);
+  if(m.type==='wipeAttendanceForm') return modalWipeAttendanceForm();
   if(m.type==='importChoice') return modalImportChoice();
   return '';
 }
 
-function modalClassForm(id){
+function modalClassForm(id, presetCategory){
   const c = id ? classById(id) : null;
+  const currentCat = c ? classCategoryOf(c) : (presetCategory || 'khac');
+  const assistantIds = c ? (c.assistantTeacherIds||[]) : [];
   return `<div class="overlay" onclick="App.closeModalBg(event)"><div class="modal" onclick="event.stopPropagation()">
     <h2>${c?'SỬA THÔNG TIN LỚP':'Thêm lớp học'}</h2>
     <div class="field"><label>Tên lớp *</label><input id="f_name" type="text" value="${c?esc(c.name):''}" placeholder="VD: Piano Cơ Bản A"></div>
-    <div class="field"><label>Giáo viên phụ trách (chọn được nhiều)</label>
+    <div class="field"><label>Loại hình / Nhóm lớp</label>
+      <select id="f_category">
+        ${CLASS_CATEGORIES.map(cat=>`<option value="${cat.id}" ${currentCat===cat.id?'selected':''}>${cat.icon} ${cat.label}</option>`).join('')}
+      </select>
+    </div>
+    <div class="field"><label>Giáo viên phụ trách (chọn được nhiều) — tích thêm "Trợ giảng" cho GV hỗ trợ, GV còn lại mặc định là GV chính</label>
       <div class="teacher-multiselect">
         ${DB.teachers.length===0 ? `<div style="font-size:12px;color:var(--ink-faint);padding:4px 2px;">Chưa có giáo viên nào — vào tab Giáo viên để thêm trước.</div>` :
-          DB.teachers.map(t=>`
+          DB.teachers.map(t=>{
+            const checked = c&&(c.teacherIds||[]).includes(t.id);
+            const isAssistant = assistantIds.includes(t.id);
+            return `
             <label class="teacher-check-row">
-              <input type="checkbox" class="f_teacher_chk" value="${t.id}" ${c&&(c.teacherIds||[]).includes(t.id)?'checked':''}>
-              <span>${esc(t.name)}</span>
-            </label>`).join('')
+              <input type="checkbox" class="f_teacher_chk" value="${t.id}" ${checked?'checked':''}>
+              <span style="flex:1;">${esc(t.name)}</span>
+              <span style="display:flex;align-items:center;gap:4px;font-size:11px;color:var(--teal);font-weight:700;" onclick="event.preventDefault();event.stopPropagation();">
+                <input type="checkbox" class="f_assistant_chk" data-teacher="${t.id}" ${isAssistant?'checked':''} onclick="event.stopPropagation();"> Trợ giảng
+              </span>
+            </label>`;
+          }).join('')
         }
       </div>
     </div>
@@ -3419,11 +3529,11 @@ const App = {
   },
   shiftCalMonth(d){ ST.calMonth = shiftMonth(ST.calMonth, d); ST.selectedTeacherDay=null; render(); },
 
-  openModal(type, id=null, classId=null){
+  openModal(type, id=null, classId=null, extra=null){
     if(type==='teacherForm'){ const t = id?teacherById(id):null; pendingAvatarData = t?(t.photo||''):''; }
     if(type==='studentForm'){ const s = id?DB.students.find(x=>x.id===id):null; pendingAvatarData = s?(s.photo||''):''; }
     if(type==='leaderForm'){ const l = id?(DB.leadership||[]).find(x=>x.id===id):null; pendingAvatarData = l?(l.photo||''):''; }
-    ST.modal={type,id,classId}; render();
+    ST.modal={type,id,classId,extra}; render();
     captureFormSnapshot(type);
   },
   attemptCloseModal(){
@@ -3542,6 +3652,10 @@ const App = {
     const name = document.getElementById('f_name').value.trim();
     if(!name){ alert('Vui lòng nhập tên lớp'); return; }
     const teacherIds = Array.from(document.querySelectorAll('.f_teacher_chk:checked')).map(el=>el.value);
+    const category = document.getElementById('f_category').value;
+    const assistantTeacherIds = Array.from(document.querySelectorAll('.f_assistant_chk:checked'))
+      .map(el=>el.getAttribute('data-teacher'))
+      .filter(tid=>teacherIds.includes(tid)); // chỉ tính trợ giảng nếu GV đó thật sự được gán vào lớp
     const schedule = document.getElementById('f_schedule').value.trim();
     const startTime = document.getElementById('f_startTime').value;
     const endTime = document.getElementById('f_endTime').value;
@@ -3563,10 +3677,10 @@ const App = {
     const tuition = resolvedDefs[0].tuition;
     if(id){
       const c = classById(id);
-      Object.assign(c,{name,teacherIds,schedule,startTime,endTime,sessionDuration,room,sessionsPerKy,tuition,kyDefinitions,updatedAt:nowISO()});
+      Object.assign(c,{name,category,teacherIds,assistantTeacherIds,schedule,startTime,endTime,sessionDuration,room,sessionsPerKy,tuition,kyDefinitions,updatedAt:nowISO()});
       delete c.teacherId;
     }else{
-      DB.classes.push({id:uid(), name, teacherIds, schedule, startTime, endTime, sessionDuration, room, sessionsPerKy, tuition, kyDefinitions, updatedAt:nowISO()});
+      DB.classes.push({id:uid(), name, category, teacherIds, assistantTeacherIds, schedule, startTime, endTime, sessionDuration, room, sessionsPerKy, tuition, kyDefinitions, updatedAt:nowISO()});
     }
     saveDB(); ST.modal=null; render();
   },
@@ -3691,6 +3805,12 @@ const App = {
   toggleTimetableClass(classId){ ST.expandedTimetableClass = (ST.expandedTimetableClass===classId) ? null : classId; render(); },
   setClassRosterFilter(classId){ ST.classRosterFilter = classId; render(); },
   toggleClassRosterOverview(classId){ ST.expandedClassRoster = (ST.expandedClassRoster===classId) ? null : classId; render(); },
+  toggleClassCategory(catId){
+    if(!ST.collapsedClassCategories) ST.collapsedClassCategories = {};
+    const currentlyCollapsed = ST.collapsedClassCategories[catId] !== false;
+    ST.collapsedClassCategories[catId] = currentlyCollapsed ? false : true;
+    render();
+  },
   printClassRosterOverview(){
     const classId = (ST.classRosterFilter && ST.classRosterFilter!=='all') ? ST.classRosterFilter : null;
     if(classId){ printHTML(buildRosterPrintHTML(classId), 'portrait'); }
@@ -4195,6 +4315,51 @@ const App = {
     sessionStorage.removeItem('ntam_unlocked');
     sessionStorage.removeItem('ntam_role');
     location.reload();
+  },
+  wipeClassAttendance(classId){
+    if(!isDirector()){ alert('Chỉ Giám đốc mới có quyền xoá dữ liệu.'); return; }
+    const c = classById(classId);
+    if(!c) return;
+    if(!confirm(`Xoá TOÀN BỘ dữ liệu điểm danh (đi học/nghỉ học/buổi dạy) của lớp "${c.name}"? Lớp và học viên vẫn được giữ nguyên. Không thể hoàn tác.`)) return;
+    const studentIds = studentsOfClass(classId).map(s=>s.id);
+    DB.attendance = DB.attendance.filter(a=>!studentIds.includes(a.studentId));
+    DB.absences = (DB.absences||[]).filter(a=>!studentIds.includes(a.studentId));
+    DB.sessions = DB.sessions.filter(s=>s.classId!==classId);
+    saveDB(); ST.modal=null; render();
+    alert(`Đã xoá xong dữ liệu điểm danh của lớp "${c.name}".`);
+  },
+  wipeAllClasses(){
+    if(!isDirector()){ alert('Chỉ Giám đốc mới có quyền xoá dữ liệu.'); return; }
+    if(!confirm('Xoá TOÀN BỘ lớp học, học viên, điểm danh và buổi dạy liên quan? Giáo viên và Ban quản lý sẽ KHÔNG bị ảnh hưởng. Không thể hoàn tác.')) return;
+    if(!confirm('Xác nhận LẦN CUỐI: bạn chắc chắn muốn xoá toàn bộ dữ liệu lớp học và học viên?')) return;
+    const studentIds = DB.students.map(s=>s.id);
+    DB.classes = [];
+    DB.students = [];
+    DB.sessions = [];
+    DB.attendance = [];
+    DB.absences = [];
+    DB.paymentLog = (DB.paymentLog||[]).filter(p=>!studentIds.includes(p.studentId));
+    if(ST.tab==='classDetail') ST.tab='classes';
+    saveDB(); render(true);
+    alert('Đã xoá xong toàn bộ dữ liệu lớp học.');
+  },
+  wipeAllTeachers(){
+    if(!isDirector()){ alert('Chỉ Giám đốc mới có quyền xoá dữ liệu.'); return; }
+    if(!confirm('Xoá TOÀN BỘ giáo viên? Các lớp sẽ chuyển về trạng thái "Chưa gán GV", buổi dạy (dữ liệu tính lương) của giáo viên sẽ bị xoá — điểm danh học viên KHÔNG bị ảnh hưởng. Không thể hoàn tác.')) return;
+    if(!confirm('Xác nhận LẦN CUỐI: bạn chắc chắn muốn xoá toàn bộ dữ liệu giáo viên?')) return;
+    DB.teachers = [];
+    DB.sessions = [];
+    DB.classes.forEach(c=>{ c.teacherIds=[]; c.assistantTeacherIds=[]; });
+    if(ST.tab==='teacherDetail') ST.tab='teachers';
+    saveDB(); render(true);
+    alert('Đã xoá xong toàn bộ dữ liệu giáo viên.');
+  },
+  wipeLeadership(){
+    if(!isDirector()){ alert('Chỉ Giám đốc mới có quyền xoá dữ liệu.'); return; }
+    if(!confirm('Xoá toàn bộ thành viên Ban quản lý trung tâm? Không thể hoàn tác.')) return;
+    DB.leadership = [];
+    saveDB(); render();
+    alert('Đã xoá xong danh sách Ban quản lý trung tâm.');
   },
   wipeAll(){
     if(!isDirector()){ alert('Chỉ Giám đốc mới có quyền xoá toàn bộ dữ liệu.'); return; }
