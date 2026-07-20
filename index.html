@@ -318,6 +318,8 @@
   .attend-table td.past-ky{background:#EAE4D5 !important;}
   .attend-table td.past-ky input{accent-color:#B0A78F;opacity:0.7;}
   .attend-table td.locked-day{background:var(--paper-dim);}
+  .attend-table th.today-col{box-shadow:inset 0 0 0 2px var(--gold);}
+  .hday.today-col{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold-bg);}
   .attend-table td.locked-day input{opacity:0.55;cursor:not-allowed;}
   .attend-table td.locked-day .absent-x{opacity:0.55;cursor:not-allowed;}
   .attend-table td.absent-day{background:var(--red-bg);}
@@ -740,6 +742,8 @@ let ST = {
   classRosterFilter: 'all',
   expandedClassRoster: null,
   collapsedClassCategories: {},
+  navHistory: [],
+  autoScrolledThisView: false,
   modal:null
 };
 
@@ -1049,6 +1053,15 @@ function shouldShowBackupReminder(){
 }
 
 /* ================= RENDER ROOT ================= */
+// Ghi lại đúng trạng thái điều hướng hiện tại vào ngăn xếp lịch sử TRƯỚC KHI chuyển sang trang khác —
+// để nút "Quay lại" có thể lần lượt lùi về đúng từng bước đã đi qua, không phải chỉ 1 trang cha cố định.
+function pushNavSnapshot(){
+  ST.autoScrolledThisView = false;
+  if(!ST.navHistory) ST.navHistory = [];
+  ST.navHistory.push({ tab: ST.tab, classId: ST.classId, teacherId: ST.teacherId, classSubTab: ST.classSubTab });
+  if(ST.navHistory.length > 50) ST.navHistory.shift(); // tránh phình to vô hạn trong phiên làm việc rất dài
+}
+
 function render(resetScroll){
   const scrollY = window.scrollY;
   const app = document.getElementById('app');
@@ -1062,6 +1075,17 @@ function render(resetScroll){
   if(resetScroll) window.scrollTo(0,0);
   else window.scrollTo(0, scrollY);
   document.querySelectorAll('.attend-wrap, .hscroll-days').forEach((el,i)=>{ if(hScroll[i]!==undefined) el.scrollLeft = hScroll[i]; });
+  if(!ST.autoScrolledThisView){
+    const marker = document.getElementById('today-col-marker');
+    if(marker){
+      const container = marker.closest('.attend-wrap, .hscroll-days');
+      if(container){
+        // canh de cot/o cua hom nay nam gan giua vung nhin thay, de mo trang len la thay ngay ngay hom nay
+        container.scrollLeft = Math.max(0, marker.offsetLeft - container.clientWidth/2 + marker.offsetWidth/2);
+      }
+    }
+    ST.autoScrolledThisView = true;
+  }
 }
 
 function renderBackupBanner(){
@@ -1606,7 +1630,11 @@ function renderAllAttendance(){
   const totalStudents = DB.classes.reduce((a,c)=>a+studentsOfClass(c.id).length,0);
 
   let theadDays = '';
-  for(let d=1; d<=nd; d++) theadDays += `<th class="${isSun(d)?'sun':''}"><span class="th-wd">${WD[new Date(`${ym}-${String(d).padStart(2,'0')}T00:00:00`).getDay()]}</span>${d}</th>`;
+  const todayYm = todayISO().slice(0,7), todayD = parseInt(todayISO().slice(8,10),10);
+  for(let d=1; d<=nd; d++){
+    const isToday = ym===todayYm && d===todayD;
+    theadDays += `<th class="${isSun(d)?'sun':''}${isToday?' today-col':''}"${isToday?' id="today-col-marker"':''}><span class="th-wd">${WD[new Date(`${ym}-${String(d).padStart(2,'0')}T00:00:00`).getDay()]}</span>${d}</th>`;
+  }
 
   let grandTotal = 0;
   const bodyRows = DB.classes.map((c,i)=>{
@@ -1715,13 +1743,15 @@ function renderTeacherDetail(){
   const openDate = (ST.selectedTeacherDay && checkedDates.includes(ST.selectedTeacherDay)) ? ST.selectedTeacherDay : null;
 
   let strip = '';
+  const todayStr = todayISO();
   for(let d=1; d<=nd; d++){
     const dateStr = `${ym}-${String(d).padStart(2,'0')}`;
     const wd = WD[new Date(dateStr+'T00:00:00').getDay()];
     const daySessions = sessions.filter(s=>s.date===dateStr);
     const checked = daySessions.length>0;
+    const isToday = dateStr===todayStr;
     strip += `
-      <div class="hday ${checked?'checked':''} ${dateStr===openDate?'open':''}" onclick="App.dayCellClick('${dateStr}')" ondblclick="App.dayCellDblClick('${t.id}','${dateStr}', ${checked})">
+      <div class="hday ${checked?'checked':''} ${dateStr===openDate?'open':''}${isToday?' today-col':''}" ${isToday?'id="today-col-marker"':''} onclick="App.dayCellClick('${dateStr}')" ondblclick="App.dayCellDblClick('${t.id}','${dateStr}', ${checked})">
         <div class="hwd">${wd}</div>
         <div class="hnum">${d}</div>
         <input type="checkbox" ${checked?'checked':''} tabindex="-1">
@@ -1874,7 +1904,11 @@ function renderAttendanceTable(c, students, ym){
   const isSun = (d)=> new Date(`${ym}-${String(d).padStart(2,'0')}T00:00:00`).getDay()===0;
 
   let theadDays = '';
-  for(let d=1; d<=nd; d++) theadDays += `<th class="${isSun(d)?'sun':''}"><span class="th-wd">${WD[new Date(`${ym}-${String(d).padStart(2,'0')}T00:00:00`).getDay()]}</span>${d}</th>`;
+  const todayYm = todayISO().slice(0,7), todayD = parseInt(todayISO().slice(8,10),10);
+  for(let d=1; d<=nd; d++){
+    const isToday = ym===todayYm && d===todayD;
+    theadDays += `<th class="${isSun(d)?'sun':''}${isToday?' today-col':''}"${isToday?' id="today-col-marker"':''}><span class="th-wd">${WD[new Date(`${ym}-${String(d).padStart(2,'0')}T00:00:00`).getDay()]}</span>${d}</th>`;
+  }
 
   let grandTotal = 0;
   const classSessionDates = new Set(DB.sessions.filter(s=>s.classId===c.id).map(s=>s.date));
@@ -3492,25 +3526,23 @@ function printHTML(html, orientation){
 
 /* ================= APP ACTIONS ================= */
 const App = {
-  setTab(tab){ ST.tab = tab; render(true); },
+  setTab(tab){ pushNavSnapshot(); ST.tab = tab; render(true); },
   goBack(){
-    if(ST.tab==='classDetail') ST.tab='classes';
-    else if(ST.tab==='teacherDetail') ST.tab='teachers';
-    else if(ST.tab==='teacherReviews') ST.tab='teacherDetail';
-    else if(ST.tab==='salaryTable') ST.tab='teachers';
-    else if(ST.tab==='allAttendance') ST.tab='classes';
-    else if(ST.tab==='about') ST.tab='settings';
-    else if(ST.tab==='userGuide') ST.tab='settings';
-    else if(ST.tab==='completedKyStudents') ST.tab='dashboard';
-    else if(ST.tab==='financeReport') ST.tab='settings';
-    else if(ST.tab==='timetable') ST.tab='dashboard';
-    else if(ST.tab==='classRosterOverview') ST.tab='dashboard';
+    if(ST.navHistory && ST.navHistory.length>0){
+      const prev = ST.navHistory.pop();
+      ST.tab = prev.tab;
+      ST.classId = prev.classId;
+      ST.teacherId = prev.teacherId;
+      ST.classSubTab = prev.classSubTab;
+    }else{
+      ST.tab = 'dashboard'; // hết lịch sử (trường hợp hiếm) — về Trung tâm cho an toàn
+    }
     render(true);
   },
-  openTeacherReviews(){ ST.tab='teacherReviews'; render(true); },
-  openClass(id){ ST.classId=id; ST.tab='classDetail'; ST.classSubTab='roster'; ST.expandedRosterStudent=null; ST.expandedActionsFor=null; render(true); },
-  openClassAttendance(id){ ST.classId=id; ST.tab='classDetail'; ST.classSubTab='attendance'; ST.expandedRosterStudent=null; ST.expandedActionsFor=null; render(true); },
-  setClassSubTab(sub){ ST.classSubTab = sub; ST.expandedActionsFor = null; render(); },
+  openTeacherReviews(){ pushNavSnapshot(); ST.tab='teacherReviews'; render(true); },
+  openClass(id){ pushNavSnapshot(); ST.classId=id; ST.tab='classDetail'; ST.classSubTab='roster'; ST.expandedRosterStudent=null; ST.expandedActionsFor=null; render(true); },
+  openClassAttendance(id){ pushNavSnapshot(); ST.classId=id; ST.tab='classDetail'; ST.classSubTab='attendance'; ST.expandedRosterStudent=null; ST.expandedActionsFor=null; render(true); },
+  setClassSubTab(sub){ pushNavSnapshot(); ST.classSubTab = sub; ST.expandedActionsFor = null; render(); },
   toggleDashSection(key){
     if(!ST.dashCollapsed) ST.dashCollapsed = {};
     ST.dashCollapsed[key] = !ST.dashCollapsed[key];
@@ -3518,16 +3550,18 @@ const App = {
   },
   openTeacher(id){
     if(isRestrictedToOwnTeacher() && id!==currentTeacherId()){ id = currentTeacherId(); }
+    pushNavSnapshot();
     ST.teacherId=id; ST.tab='teacherDetail'; ST.selectedTeacherDay=null; render(true);
   },
   openClassTuitionFor(classId, studentId){
+    pushNavSnapshot();
     ST.classId = classId;
     ST.classSubTab = 'tuition';
     ST.tab = 'classDetail';
     ST.expandedActionsFor = studentId;
     render(true);
   },
-  shiftCalMonth(d){ ST.calMonth = shiftMonth(ST.calMonth, d); ST.selectedTeacherDay=null; render(); },
+  shiftCalMonth(d){ ST.calMonth = shiftMonth(ST.calMonth, d); ST.selectedTeacherDay=null; ST.autoScrolledThisView=false; render(); },
 
   openModal(type, id=null, classId=null, extra=null){
     if(type==='teacherForm'){ const t = id?teacherById(id):null; pendingAvatarData = t?(t.photo||''):''; }
@@ -3749,9 +3783,9 @@ const App = {
   updateTeacherRate(id, val){
     const t = teacherById(id); t.ratePerSession = parseVNDInput(val); saveDB(); render();
   },
-  shiftClassMonth(d){ ST.classMonth = shiftMonth(ST.classMonth, d); render(); },
+  shiftClassMonth(d){ ST.classMonth = shiftMonth(ST.classMonth, d); ST.autoScrolledThisView=false; render(); },
   shiftSalaryMonth(d){ ST.salaryMonth = shiftMonth(ST.salaryMonth, d); render(); },
-  shiftAllAttendMonth(d){ ST.allAttendMonth = shiftMonth(ST.allAttendMonth, d); render(); },
+  shiftAllAttendMonth(d){ ST.allAttendMonth = shiftMonth(ST.allAttendMonth, d); ST.autoScrolledThisView=false; render(); },
   toggleClassSession(classId, date, isChecked){
     const c = classById(classId);
     if(!c) return;
