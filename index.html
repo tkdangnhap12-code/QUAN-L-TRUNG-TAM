@@ -344,9 +344,6 @@
 
   .subtab-bar{display:flex;gap:5px;margin-bottom:16px;background:var(--paper-dim);padding:4px;border-radius:14px;}
 
-  .post-filter-strip{display:flex;gap:7px;overflow-x:auto;-webkit-overflow-scrolling:touch;padding:2px 2px 14px;margin-bottom:2px;}
-  .post-filter-strip button{flex:none;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:8px 14px;font-size:12px;font-weight:700;color:var(--ink-soft);cursor:pointer;white-space:nowrap;font-family:var(--font-body);}
-  .post-filter-strip button.active{background:var(--ink);color:var(--paper);border-color:var(--ink);}
   .subtab-bar button{flex:1;border:none;background:transparent;padding:10px 4px;border-radius:11px;font-size:12px;font-weight:700;color:var(--ink-soft);cursor:pointer;font-family:var(--font-body);white-space:nowrap;transition:background 0.15s var(--ease), color 0.15s var(--ease);}
   .subtab-bar button.active{background:var(--card);color:var(--ink);box-shadow:var(--shadow-sm);}
 
@@ -791,7 +788,7 @@ let ST = {
   salaryReminderDismissed: false,
   selectedTeacherDay: null,
   dashCollapsed: { scale:true, teaching:true, finance:true, teacherList:true },
-  postFilter: 'all',
+  collapsedPostCategories: {},
   tuitionKyTab: {},
   expandedActionsFor: null,
   expandedRosterStudent: null,
@@ -800,6 +797,9 @@ let ST = {
   classRosterFilter: 'all',
   expandedClassRoster: null,
   collapsedClassCategories: {},
+  collapsedTeacherCategories: {},
+  collapsedTeacherTabCategories: {},
+  collapsedSettingsCategories: {},
   navHistory: [],
   autoScrolledThisView: false,
   modal:null
@@ -823,6 +823,15 @@ function parseVNDInput(str){
   const cleaned = String(str).replace(/[.,\s₫đĐ]/g, '');
   const n = parseInt(cleaned, 10);
   return isNaN(n) ? 0 : n;
+}
+// Chuẩn hoá link Zalo/Facebook nhập vào — tự thêm https:// nếu người dùng gõ thiếu, để bấm vào mở đúng
+// trang web thay vì bị trình duyệt hiểu nhầm thành đường dẫn nội bộ.
+function normalizeUrl(str){
+  if(!str) return '';
+  const trimmed = str.trim();
+  if(trimmed==='') return '';
+  if(/^https?:\/\//i.test(trimmed)) return trimmed;
+  return 'https://' + trimmed;
 }
 // Ảnh tác giả phần mềm — CỐ ĐỊNH trong code, không lưu trong dữ liệu người dùng (DB), nên không bao giờ
 // bị mất khi "Xoá toàn bộ dữ liệu", và luôn hiển thị y hệt trên mọi máy nhận được file app này.
@@ -1251,14 +1260,6 @@ function renderTab(){
 }
 
 /* ================= DASHBOARD ================= */
-function dashSectionTitle(key, label){
-  const collapsed = ST.dashCollapsed[key];
-  return `<div class="section-title dash-section clickable-section" onclick="App.toggleDashSection('${key}')">
-    <span class="rule"></span><span class="dash-section-label">${label}</span><span class="rule"></span>
-    <span class="section-toggle-arrow">${collapsed?'▸':'▾'}</span>
-  </div>`;
-}
-
 function renderDashboard(){
   const ym = new Date().toISOString().slice(0,7);
   const totalStudents = DB.students.length;
@@ -1299,7 +1300,7 @@ function renderDashboard(){
     <div class="section-title dash-section"><span class="rule"></span><span class="dash-section-label">Ban quản lý trung tâm</span><span class="rule"></span></div>
     <div class="leader-strip">
       ${leaders.map(l=>`
-        <div class="leader-chip" onclick="App.setTab('about')">
+        <div class="leader-chip" onclick="App.openLeadershipSettings()">
           ${avatarHTML(l, 46)}
           <div class="leader-name">${esc(l.name)}</div>
           <div class="leader-role">${esc(l.role||'')}</div>
@@ -1308,43 +1309,82 @@ function renderDashboard(){
     </div>
     ` : ''}
 
-    ${dashSectionTitle('scale','Quy mô trung tâm')}
+    <div class="cat-grid" style="grid-template-columns:repeat(2,1fr);margin-top:4px;">
+      <div class="cat-tile ${!ST.dashCollapsed.scale?'open':''}" onclick="App.toggleDashSection('scale')">
+        <div class="cat-tile-icon">📊</div>
+        <div class="cat-tile-label">Quy mô trung tâm</div>
+      </div>
+      <div class="cat-tile ${!ST.dashCollapsed.teaching?'open':''}" onclick="App.toggleDashSection('teaching')">
+        <div class="cat-tile-icon">📅</div>
+        <div class="cat-tile-label">Giảng dạy</div>
+      </div>
+      <div class="cat-tile ${!ST.dashCollapsed.finance?'open':''}" onclick="App.toggleDashSection('finance')">
+        <div class="cat-tile-icon">💰</div>
+        <div class="cat-tile-label">Tài chính</div>
+      </div>
+      <div class="cat-tile ${!ST.dashCollapsed.teacherList?'open':''}" onclick="App.toggleDashSection('teacherList')">
+        <div class="cat-tile-icon">🧑‍🏫</div>
+        <div class="cat-tile-label">Giáo viên</div>
+      </div>
+    </div>
+
     ${!ST.dashCollapsed.scale ? `
-    <div class="stat-grid">      <div class="stat clickable" onclick="App.setTab('classes')"><div class="num">${totalClasses}</div><div class="lbl">📚 Lớp học ›</div></div>
+    <div class="section-title" style="margin-top:20px;">📊 Quy mô trung tâm<span class="rule"></span></div>
+    <div class="stat-grid">
+      <div class="stat clickable" onclick="App.setTab('classes')"><div class="num">${totalClasses}</div><div class="lbl">📚 Lớp học ›</div></div>
       <div class="stat"><div class="num">${totalStudents}</div><div class="lbl">🎓 Học viên</div></div>
       <div class="stat clickable" onclick="App.setTab('teachers')"><div class="num">${totalTeachers}</div><div class="lbl">🧑‍🏫 Giáo viên ›</div></div>
     </div>` : ''}
 
-    ${dashSectionTitle('teaching', `Giảng dạy · ${monthLabel(ym)}`)}
     ${!ST.dashCollapsed.teaching ? `
+    <div class="section-title" style="margin-top:20px;">📅 Giảng dạy · ${monthLabel(ym)}<span class="rule"></span></div>
     <div class="stat-grid">
       <div class="stat"><div class="num">${totalSessionsMonth}</div><div class="lbl">📅 Buổi dạy</div></div>
       <div class="stat"><div class="num">${fmtHours(totalHoursMonth)}</div><div class="lbl">⏱ Giờ dạy</div></div>
     </div>` : ''}
 
-    ${dashSectionTitle('finance', `Tài chính · ${monthLabel(ym)}`)}
     ${!ST.dashCollapsed.finance ? `
+    <div class="section-title" style="margin-top:20px;">💰 Tài chính · ${monthLabel(ym)}<span class="rule"></span></div>
     <div class="stat-grid">
       <div class="stat clickable" onclick="App.setTab('salaryTable')"><div class="num" style="font-size:16px;">${fmtVND(totalSalaryMonth)}</div><div class="lbl">💰 Lương giáo viên ›</div></div>
       ${canViewTuition() ? `<div class="stat"><div class="num" style="font-size:16px;color:${totalTuitionOwed>0?'var(--red)':'var(--ink)'};">${fmtVND(totalTuitionOwed)}</div><div class="lbl">${totalTuitionOwed>0?'🔔':'✅'} Học phí còn thiếu</div></div>` : ''}
       ${canViewTuition() ? `<div class="stat clickable" onclick="App.setTab('completedKyStudents')"><div class="num">${completedKyStudents.length}</div><div class="lbl">🎓 Hoàn thành khoá ›</div></div>` : ''}
     </div>` : ''}
 
-    ${dashSectionTitle('teacherList', `Giáo viên · ${monthLabel(ym)}`)}
-    ${!ST.dashCollapsed.teacherList ? (teacherRows.length===0 ? `<div class="empty"><span class="big">♪</span>Chưa có giáo viên nào</div>` :
-      teacherRows.map(r=>`
-        <div class="list-item" onclick="App.openTeacher('${r.t.id}')">
-          <div class="li-main">
-            <div class="name-row">${avatarHTML(r.t,28)}<div class="name">${esc(r.t.name)}</div></div>
-            <div class="meta">${classesOfTeacher(r.t.id).length} lớp phụ trách · ${fmtVND(r.salary)}</div>
-          </div>
-          <div class="li-right">
-            <span class="chip gold">${r.count} buổi</span>
-            <span class="chip">${fmtHours(r.hours)}h</span>
-            <span class="arrow">›</span>
-          </div>
-        </div>`).join('')
-    ) : ''}
+    ${!ST.dashCollapsed.teacherList ? `
+    <div class="section-title" style="margin-top:20px;">🧑‍🏫 Giáo viên · ${monthLabel(ym)}<span class="rule"></span></div>
+    ${teacherRows.length===0 ? `<div class="empty"><span class="big">♪</span>Chưa có giáo viên nào</div>` : `
+      <div class="cat-grid">
+        ${CLASS_CATEGORIES.map(cat=>{
+          const count = teacherRows.filter(r => classesOfTeacher(r.t.id).some(c => classCategoryOf(c)===cat.id)).length;
+          const isOpen = (ST.collapsedTeacherCategories||{})[cat.id]===false;
+          return `<div class="cat-tile ${isOpen?'open':''}" onclick="App.toggleTeacherCategory('${cat.id}')">
+            <span class="cat-tile-count">${count}</span>
+            <div class="cat-tile-icon">${cat.icon}</div>
+            <div class="cat-tile-label">${cat.label}</div>
+          </div>`;
+        }).join('')}
+      </div>
+      ${CLASS_CATEGORIES.filter(cat => (ST.collapsedTeacherCategories||{})[cat.id]===false).map(cat=>{
+        const teachersInCat = teacherRows.filter(r => classesOfTeacher(r.t.id).some(c => classCategoryOf(c)===cat.id));
+        return `
+        <div class="section-title" style="margin-top:16px;">${cat.icon} ${cat.label}<span class="rule"></span></div>
+        ${teachersInCat.length===0 ? `<div class="empty" style="padding:18px 10px;">Chưa có giáo viên nào dạy nhóm này</div>` :
+          teachersInCat.map(r=>`
+            <div class="list-item" onclick="App.openTeacher('${r.t.id}')">
+              <div class="li-main">
+                <div class="name-row">${avatarHTML(r.t,28)}<div class="name">${esc(r.t.name)}</div></div>
+                <div class="meta">${classesOfTeacher(r.t.id).length} lớp phụ trách · ${fmtVND(r.salary)}</div>
+              </div>
+              <div class="li-right">
+                <span class="chip gold">${r.count} buổi</span>
+                <span class="chip">${fmtHours(r.hours)}h</span>
+                <span class="arrow">›</span>
+              </div>
+            </div>`).join('')
+        }`;
+      }).join('')}
+    `}` : ''}
 
     <button class="btn btn-danger btn-block" style="margin-top:22px;margin-bottom:16px;" onclick="App.exitApp()">🚪 Thoát App</button>
     ${(!ST.bannerDismissed && shouldShowBackupReminder()) ? renderBackupBanner() : ''}
@@ -1442,7 +1482,11 @@ function renderClasses(){
               <div class="name">${esc(c.name)}</div>
               <div class="meta">${renderClassTeachersHTML(c)} ${c.schedule?' · '+esc(c.schedule):''}${c.startTime&&c.endTime?` · ${c.startTime}–${c.endTime}`:''}</div>
             </div>
-            <div class="li-right"><span class="chip">${n} học viên</span><span class="arrow">›</span></div>
+            <div class="li-right">
+              <button class="btn btn-danger btn-xs" onclick="event.stopPropagation();App.deleteClass('${c.id}')" title="Xoá lớp này">🗑</button>
+              <span class="chip">${n} học viên</span>
+              <span class="arrow">›</span>
+            </div>
           </div>`;
         }).join('')
       }
@@ -1492,6 +1536,14 @@ function renderClassDetail(){
     <div class="subtab-bar">
       ${subTabs.map(st=>`<button class="${sub===st.id?'active':''}" onclick="App.setClassSubTab('${st.id}')">${st.ic} ${st.label}</button>`).join('')}
     </div>
+
+    ${(c.zaloLink||c.facebookLink) ? `
+    <div class="fab-row" style="margin-bottom:14px;">
+      ${c.zaloLink?`<a class="btn btn-outline btn-sm" style="flex:1;text-decoration:none;color:#0068FF;border-color:#0068FF;" href="${esc(c.zaloLink)}" target="_blank" rel="noopener">💬 Mở Zalo nhóm</a>`:''}
+      ${c.facebookLink?`<a class="btn btn-outline btn-sm" style="flex:1;text-decoration:none;color:#1877F2;border-color:#1877F2;" href="${esc(c.facebookLink)}" target="_blank" rel="noopener">📘 Mở Facebook nhóm</a>`:''}
+      ${c.zaloLink?`<button class="btn btn-gold btn-sm" style="flex:1;" onclick="App.openModal('classMessage','${c.id}')">✏️ Soạn tin gửi Zalo</button>`:''}
+    </div>
+    ` : ''}
 
     ${sub==='roster' ? renderClassRoster(c, students) : ''}
     ${sub==='attendance' ? renderClassAttendanceFolder(c, students, ym) : ''}
@@ -1788,20 +1840,74 @@ function renderAllAttendance(){
 function renderTeachers(){
   const restricted = isRestrictedToOwnTeacher();
   const visibleTeachers = restricted ? DB.teachers.filter(t=>t.id===currentTeacherId()) : DB.teachers;
-  return `
-    ${restricted ? `<div class="attend-hint">Bạn đang đăng nhập bằng mật khẩu riêng — chỉ xem được đúng thông tin của mình, không xem được giáo viên khác.</div>` : ''}
-    ${!restricted ? `<button class="btn btn-primary" onclick="App.openModal('teacherForm')">+ Thêm giáo viên mới</button>` : ''}
-    ${!restricted ? `<button class="btn btn-outline btn-block" style="margin-top:8px;" onclick="App.setTab('salaryTable')">📊 Bảng lương thầy cô theo tháng</button>` : ''}
-    <div class="section-title">${restricted?'Thông tin của tôi':'Danh sách giáo viên'}<span class="rule"></span></div>
-    ${visibleTeachers.length===0 ? `<div class="empty"><span class="big">♪</span>Chưa có giáo viên nào<br>Nhấn nút phía trên để thêm giáo viên đầu tiên</div>` :
-      visibleTeachers.map(t=>{
+
+  if(restricted){
+    return `
+      <div class="attend-hint">Bạn đang đăng nhập bằng mật khẩu riêng — chỉ xem được đúng thông tin của mình, không xem được giáo viên khác.</div>
+      <div class="section-title">Thông tin của tôi<span class="rule"></span></div>
+      ${visibleTeachers.map(t=>{
         const n = classesOfTeacher(t.id).length;
         return `<div class="list-item" onclick="App.openTeacher('${t.id}')">
           <div class="li-main"><div class="name-row">${avatarHTML(t,30)}<div class="name">${esc(t.name)}</div></div><div class="meta">${t.phone?esc(t.phone)+' · ':''}${fmtHours(t.hoursPerSession)}h / buổi mặc định</div></div>
           <div class="li-right"><span class="chip">${n} lớp</span><span class="arrow">›</span></div>
         </div>`;
-      }).join('')
-    }
+      }).join('')}
+    `;
+  }
+
+  const collapsedCats = ST.collapsedTeacherTabCategories || {};
+  const unassigned = DB.teachers.filter(t => classesOfTeacher(t.id).length===0);
+  const openCats = CLASS_CATEGORIES.filter(cat => collapsedCats[cat.id]===false);
+  const unassignedOpen = collapsedCats['__unassigned']===false;
+
+  return `
+    <button class="btn btn-primary" onclick="App.openModal('teacherForm')">+ Thêm giáo viên mới</button>
+    <button class="btn btn-outline btn-block" style="margin-top:8px;margin-bottom:18px;" onclick="App.setTab('salaryTable')">📊 Bảng lương thầy cô theo tháng</button>
+
+    <div class="cat-grid">
+      ${CLASS_CATEGORIES.map(cat=>{
+        const count = DB.teachers.filter(t => classesOfTeacher(t.id).some(c => classCategoryOf(c)===cat.id)).length;
+        const isOpen = collapsedCats[cat.id]===false;
+        return `<div class="cat-tile ${isOpen?'open':''}" onclick="App.toggleTeacherTabCategory('${cat.id}')">
+          <span class="cat-tile-count">${count}</span>
+          <div class="cat-tile-icon">${cat.icon}</div>
+          <div class="cat-tile-label">${cat.label}</div>
+        </div>`;
+      }).join('')}
+      ${unassigned.length>0 ? `
+      <div class="cat-tile ${unassignedOpen?'open':''}" onclick="App.toggleTeacherTabCategory('__unassigned')">
+        <span class="cat-tile-count">${unassigned.length}</span>
+        <div class="cat-tile-icon">❔</div>
+        <div class="cat-tile-label">Chưa phụ trách lớp</div>
+      </div>` : ''}
+    </div>
+
+    ${openCats.map(cat=>{
+      const teachersInCat = DB.teachers.filter(t => classesOfTeacher(t.id).some(c => classCategoryOf(c)===cat.id));
+      return `
+      <div class="section-title" style="margin-top:22px;">${cat.icon} ${cat.label}<span class="rule"></span></div>
+      ${teachersInCat.length===0 ? `<div class="empty" style="padding:18px 10px;">Chưa có giáo viên nào dạy nhóm này</div>` :
+        teachersInCat.map(t=>{
+          const n = classesOfTeacher(t.id).length;
+          return `<div class="list-item" onclick="App.openTeacher('${t.id}')">
+            <div class="li-main"><div class="name-row">${avatarHTML(t,30)}<div class="name">${esc(t.name)}</div></div><div class="meta">${t.phone?esc(t.phone)+' · ':''}${fmtHours(t.hoursPerSession)}h / buổi mặc định</div></div>
+            <div class="li-right"><span class="chip">${n} lớp</span><span class="arrow">›</span></div>
+          </div>`;
+        }).join('')
+      }
+      <button class="btn btn-gold btn-block btn-sm" style="margin-top:6px;" onclick="App.openModal('teacherForm')">+ Thêm giáo viên mới</button>
+      <div style="font-size:11px;color:var(--ink-faint);margin-top:6px;padding:0 2px;">💡 Sau khi thêm, vào sửa 1 lớp thuộc nhóm "${cat.label}" để gán giáo viên vào đúng lớp.</div>`;
+    }).join('')}
+
+    ${unassignedOpen ? `
+      <div class="section-title" style="margin-top:22px;">❔ Chưa phụ trách lớp<span class="rule"></span></div>
+      ${unassigned.map(t=>{
+        return `<div class="list-item" onclick="App.openTeacher('${t.id}')">
+          <div class="li-main"><div class="name-row">${avatarHTML(t,30)}<div class="name">${esc(t.name)}</div></div><div class="meta">${t.phone?esc(t.phone)+' · ':''}${fmtHours(t.hoursPerSession)}h / buổi mặc định</div></div>
+          <div class="li-right"><span class="chip">0 lớp</span><span class="arrow">›</span></div>
+        </div>`;
+      }).join('')}
+    ` : ''}
   `;
 }
 
@@ -2137,7 +2243,6 @@ function renderSalaryTable(){
 
 /* ================= ABOUT (GIỚI THIỆU TRUNG TÂM) ================= */
 function renderAbout(){
-  const leaders = DB.leadership || [];
   return `
     <div class="field">
       <label>Ảnh banner trung tâm</label>
@@ -2163,27 +2268,6 @@ function renderAbout(){
     </div>
     ${DB.slogan ? `<div class="slogan-banner">"${esc(DB.slogan)}"</div>` : ''}
     ${canPrint()?`<button class="btn btn-outline btn-block" style="margin-bottom:14px;" onclick="App.printAbout()">🖨 In / Xuất PDF giới thiệu</button>`:''}
-
-    <div class="section-title">Ban quản lý trung tâm<span class="rule"></span></div>
-    <button class="btn btn-gold btn-block" style="margin-bottom:10px;" onclick="App.openModal('leaderForm')">+ Thêm thành viên ban quản lý</button>
-    ${leaders.length===0 ? `<div class="empty">Chưa có thông tin ban quản lý — thêm Giám đốc, Quản lý...</div>` :
-      leaders.map(l=>`
-        <div class="card" style="margin-bottom:10px;">
-          <div style="display:flex;align-items:center;gap:12px;">
-            ${avatarHTML(l, 52)}
-            <div style="flex:1;">
-              <div style="font-weight:700;font-size:14.5px;">${esc(l.name)}</div>
-              <div class="chip gold" style="margin-top:3px;display:inline-block;">${esc(l.role||'Thành viên')}</div>
-              ${l.phone?`<div style="font-size:12.5px;color:var(--ink-soft);margin-top:5px;">📞 ${esc(l.phone)}</div>`:''}
-            </div>
-            <div style="display:flex;flex-direction:column;gap:6px;">
-              <button class="btn btn-outline btn-sm" onclick="App.openModal('leaderForm','${l.id}')">Sửa</button>
-              <button class="btn btn-danger btn-sm" onclick="App.deleteLeader('${l.id}')">Xoá</button>
-            </div>
-          </div>
-          ${l.bio?`<div style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);font-size:13px;color:var(--ink-soft);line-height:1.5;white-space:pre-wrap;">${esc(l.bio)}</div>`:''}
-        </div>`).join('')
-    }
   `;
 }
 
@@ -2200,39 +2284,50 @@ function postCategoryInfo(id){ return POST_CATEGORIES.find(c=>c.id===id) || POST
 
 function renderCenterInfo(){
   const posts = (DB.centerPosts||[]).slice().sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''));
-  const filter = ST.postFilter || 'all';
-  const filtered = filter==='all' ? posts : posts.filter(p=>p.category===filter);
+  const collapsedCats = ST.collapsedPostCategories || {};
+  const openCats = POST_CATEGORIES.filter(cat => collapsedCats[cat.id]===false);
+
+  const renderPostCard = (p)=>{
+    const cat = postCategoryInfo(p.category);
+    return `
+    <div class="card" style="margin-bottom:10px;">
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
+        <div style="flex:1;">
+          <span class="chip ${cat.color==='gold'?'gold':''}" style="${cat.color==='red'?'background:var(--red-bg);color:var(--red);':cat.color==='ink'?'background:var(--paper-dim);color:var(--ink-soft);':''}">${cat.icon} ${cat.label}</span>
+          <div style="font-weight:700;font-size:14.5px;margin-top:8px;">${esc(p.title)}</div>
+          ${p.eventDate?`<div style="font-size:12px;color:var(--ink-soft);margin-top:2px;">🗓 ${fmtDateVN(p.eventDate)}</div>`:''}
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px;">
+          <button class="btn btn-outline btn-sm" onclick="App.openModal('postForm','${p.id}')">Sửa</button>
+          <button class="btn btn-danger btn-sm" onclick="App.deletePost('${p.id}')">Xoá</button>
+        </div>
+      </div>
+      ${p.content?`<div style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);font-size:13px;color:var(--ink-soft);line-height:1.55;white-space:pre-wrap;">${esc(p.content)}</div>`:''}
+      <div style="margin-top:8px;font-size:11px;color:var(--ink-faint);">${p.author?`Người đăng: ${esc(p.author)} · `:''}${fmtDateVN((p.createdAt||'').slice(0,10))}</div>
+    </div>`;
+  };
 
   return `
-    <button class="btn btn-gold btn-block" style="margin-bottom:12px;" onclick="App.openModal('postForm')">+ Thêm thông tin mới</button>
+    <button class="btn btn-gold btn-block" style="margin-bottom:16px;" onclick="App.openModal('postForm')">+ Thêm thông tin mới</button>
 
-    <div class="post-filter-strip">
-      <button class="${filter==='all'?'active':''}" onclick="App.setPostFilter('all')">Tất cả (${posts.length})</button>
+    <div class="cat-grid">
       ${POST_CATEGORIES.map(cat=>{
         const n = posts.filter(p=>p.category===cat.id).length;
-        return `<button class="${filter===cat.id?'active':''}" onclick="App.setPostFilter('${cat.id}')">${cat.icon} ${cat.label} (${n})</button>`;
+        const isOpen = collapsedCats[cat.id]===false;
+        return `<div class="cat-tile ${isOpen?'open':''}" onclick="App.togglePostCategory('${cat.id}')">
+          <span class="cat-tile-count">${n}</span>
+          <div class="cat-tile-icon">${cat.icon}</div>
+          <div class="cat-tile-label">${cat.label}</div>
+        </div>`;
       }).join('')}
     </div>
 
-    ${filtered.length===0 ? `<div class="empty"><span class="big">📋</span>Chưa có thông tin nào${filter!=='all'?' trong mục này':''}</div>` :
-      filtered.map(p=>{
-        const cat = postCategoryInfo(p.category);
+    ${posts.length===0 ? `<div class="empty" style="margin-top:16px;"><span class="big">📋</span>Chưa có thông tin nào<br>Nhấn nút phía trên để thêm</div>` :
+      openCats.map(cat=>{
+        const filtered = posts.filter(p=>p.category===cat.id);
         return `
-        <div class="card" style="margin-bottom:10px;">
-          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
-            <div style="flex:1;">
-              <span class="chip ${cat.color==='gold'?'gold':''}" style="${cat.color==='red'?'background:var(--red-bg);color:var(--red);':cat.color==='ink'?'background:var(--paper-dim);color:var(--ink-soft);':''}">${cat.icon} ${cat.label}</span>
-              <div style="font-weight:700;font-size:14.5px;margin-top:8px;">${esc(p.title)}</div>
-              ${p.eventDate?`<div style="font-size:12px;color:var(--ink-soft);margin-top:2px;">🗓 ${fmtDateVN(p.eventDate)}</div>`:''}
-            </div>
-            <div style="display:flex;flex-direction:column;gap:6px;">
-              <button class="btn btn-outline btn-sm" onclick="App.openModal('postForm','${p.id}')">Sửa</button>
-              <button class="btn btn-danger btn-sm" onclick="App.deletePost('${p.id}')">Xoá</button>
-            </div>
-          </div>
-          ${p.content?`<div style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);font-size:13px;color:var(--ink-soft);line-height:1.55;white-space:pre-wrap;">${esc(p.content)}</div>`:''}
-          <div style="margin-top:8px;font-size:11px;color:var(--ink-faint);">${p.author?`Người đăng: ${esc(p.author)} · `:''}${fmtDateVN((p.createdAt||'').slice(0,10))}</div>
-        </div>`;
+        <div class="section-title" style="margin-top:22px;">${cat.icon} ${cat.label}<span class="rule"></span></div>
+        ${filtered.length===0 ? `<div class="empty" style="padding:18px 10px;">Chưa có thông tin nào trong mục này</div>` : filtered.map(renderPostCard).join('')}`;
       }).join('')
     }
   `;
@@ -2426,6 +2521,23 @@ function renderFinanceReport(){
       }).join('') + `<div style="text-align:right;font-size:12.5px;color:var(--ink-soft);margin:2px 2px 18px;">Tổng chi phí khác: <b style="color:var(--ink);">${fmtVND(totalOtherExpense)}</b></div>`
     }
   `;
+}
+
+function modalClassMessage(classId){
+  const c = classById(classId);
+  if(!c) return `<div class="overlay" onclick="App.closeModalBg(event)"><div class="modal"><div class="empty">Không tìm thấy lớp</div></div></div>`;
+  return `<div class="overlay" onclick="App.closeModalBg(event)"><div class="modal" onclick="event.stopPropagation()">
+    <h2>✏️ Soạn tin gửi nhóm Zalo — ${esc(c.name)}</h2>
+    <p style="font-size:12.5px;color:var(--ink-soft);margin:-6px 0 14px;">Zalo không cho phép app ngoài tự điền sẵn tin nhắn vào khung chat — soạn nội dung ở đây, bấm nút bên dưới thì tin sẽ được <b>sao chép sẵn</b> và tự mở nhóm Zalo, bạn chỉ cần <b>dán (giữ tay hoặc Ctrl+V)</b> vào khung chat rồi bấm Gửi trong Zalo.</p>
+    <div class="field">
+      <label>Nội dung tin nhắn</label>
+      <textarea id="f_classMsg" rows="6" style="width:100%;padding:11px 13px;border:1.5px solid var(--line);border-radius:11px;font-size:14px;font-family:var(--font-body);background:var(--card);color:var(--ink);resize:vertical;" placeholder="VD: Nhắc phụ huynh lớp ${esc(c.name)} về lịch nghỉ tuần này..."></textarea>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-outline" onclick="App.closeModal()">Huỷ</button>
+      <button class="btn btn-primary" onclick="App.sendClassMessageToZalo('${classId}')">📋 Sao chép &amp; Mở Zalo</button>
+    </div>
+  </div></div>`;
 }
 
 function modalWipeAttendanceForm(){
@@ -2667,7 +2779,58 @@ function renderUserGuide(){
 /* ================= SETTINGS ================= */
 function renderSettings(){
   const dark = isDarkTheme();
+  const collapsed = ST.collapsedSettingsCategories || {};
+  const leaders = DB.leadership || [];
+  const isOpen = (key)=> collapsed[key]===false;
+
+  const folders = [
+    {key:'about', icon:'🏫', label:'Giới thiệu trung tâm', kind:'nav', show:true},
+    {key:'leadership', icon:'👥', label:'Ban quản lý', kind:'expand', show:true, count:leaders.length},
+    {key:'finance', icon:'💵', label:'Thu chi', kind:'nav', show:canViewTuition()},
+    {key:'appSettings', icon:'⚙️', label:'Cài đặt ứng dụng', kind:'expand', show:true},
+    {key:'security', icon:'🔐', label:'Bảo mật', kind:'expand', show:true},
+    {key:'backup', icon:'💾', label:'Sao lưu dữ liệu', kind:'expand', show:true},
+    {key:'danger', icon:'⚠️', label:'Vùng nguy hiểm', kind:'expand', show:isDirector()},
+  ].filter(f=>f.show);
+
   return `
+    <div class="cat-grid">
+      ${folders.map(f=>{
+        const open = f.kind==='expand' && isOpen(f.key);
+        const onclick = f.kind==='nav' ? `App.setTab('${f.key}')` : `App.toggleSettingsCategory('${f.key}')`;
+        return `<div class="cat-tile ${open?'open':''}" onclick="${onclick}">
+          ${f.count!==undefined?`<span class="cat-tile-count">${f.count}</span>`:''}
+          <div class="cat-tile-icon">${f.icon}</div>
+          <div class="cat-tile-label">${f.label}</div>
+        </div>`;
+      }).join('')}
+    </div>
+
+    ${isOpen('leadership') ? `
+    <div class="section-title" style="margin-top:22px;">👥 Ban quản lý trung tâm<span class="rule"></span></div>
+    <button class="btn btn-gold btn-block" style="margin-bottom:10px;" onclick="App.openModal('leaderForm')">+ Thêm thành viên ban quản lý</button>
+    ${leaders.length===0 ? `<div class="empty" style="padding:18px 10px;">Chưa có thông tin ban quản lý — thêm Giám đốc, Quản lý...</div>` :
+      leaders.map(l=>`
+        <div class="card" style="margin-bottom:10px;">
+          <div style="display:flex;align-items:center;gap:12px;">
+            ${avatarHTML(l, 52)}
+            <div style="flex:1;">
+              <div style="font-weight:700;font-size:14.5px;">${esc(l.name)}</div>
+              <div class="chip gold" style="margin-top:3px;display:inline-block;">${esc(l.role||'Thành viên')}</div>
+              ${l.phone?`<div style="font-size:12.5px;color:var(--ink-soft);margin-top:5px;">📞 ${esc(l.phone)}</div>`:''}
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px;">
+              <button class="btn btn-outline btn-sm" onclick="App.openModal('leaderForm','${l.id}')">Sửa</button>
+              <button class="btn btn-danger btn-sm" onclick="App.deleteLeader('${l.id}')">Xoá</button>
+            </div>
+          </div>
+          ${l.bio?`<div style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);font-size:13px;color:var(--ink-soft);line-height:1.5;white-space:pre-wrap;">${esc(l.bio)}</div>`:''}
+        </div>`).join('')
+    }
+    ` : ''}
+
+    ${isOpen('appSettings') ? `
+    <div class="section-title" style="margin-top:22px;">⚙️ Cài đặt ứng dụng<span class="rule"></span></div>
     <div class="card">
       <div class="theme-toggle-row">
         <div>
@@ -2677,9 +2840,8 @@ function renderSettings(){
         <button class="theme-switch ${dark?'on':''}" onclick="App.toggleTheme()"><span class="knob">${dark?'🌙':'☀️'}</span></button>
       </div>
     </div>
-
     <div class="card">
-      <div class="field">
+      <div class="field" style="margin-bottom:${canViewTuition()?'12px':'0'};">
         <label>Tên trung tâm</label>
         <input type="text" value="${esc(DB.centerName)}" onchange="App.setCenterName(this.value)">
       </div>
@@ -2690,14 +2852,15 @@ function renderSettings(){
         <div style="font-size:11px;color:var(--ink-faint);margin-top:5px;">App sẽ nhắc từ trước 1 ngày cho đến đúng ngày này mỗi tháng.</div>
       </div>` : ''}
     </div>
-
-    <div class="fab-row" style="margin-bottom:8px;">
-      <button class="btn btn-gold" onclick="App.setTab('about')">🏫 Giới thiệu</button>
-      <button class="btn btn-outline" onclick="App.setTab('userGuide')">📖 Hướng dẫn</button>
+    <div class="card">
+      <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 12px;">Tạo icon ngoài màn hình chính để mở app nhanh như app thật, chạy ngoại tuyến.</p>
+      <button class="btn btn-gold btn-block" style="margin-bottom:8px;" onclick="App.installApp()">📲 Tạo icon màn hình chính</button>
+      <button class="btn btn-outline btn-block" onclick="App.setTab('userGuide')">📖 Hướng dẫn sử dụng</button>
     </div>
-    ${canViewTuition() ? `<button class="btn btn-outline btn-block" style="margin-bottom:18px;" onclick="App.setTab('financeReport')">💵 Thu Chi Trung Tâm</button>` : ''}
+    ` : ''}
 
-    <div class="section-title">Bảo mật &amp; phân quyền<span class="rule"></span></div>
+    ${isOpen('security') ? `
+    <div class="section-title" style="margin-top:22px;">🔐 Bảo mật &amp; phân quyền<span class="rule"></span></div>
     <div class="card">
       <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 12px;">Đang đăng nhập với quyền: <b style="color:var(--ink);">${isDirector()?'Giám đốc (toàn quyền)':(isRestrictedToOwnTeacher()?`Giáo viên — ${esc((teacherById(currentTeacherId())||{}).name||'')} (chỉ xem/sửa phần của mình)`:'Giáo viên (hạn chế)')}</b></p>
       ${isDirector() ? `
@@ -2712,14 +2875,10 @@ function renderSettings(){
         <p style="font-size:12px;color:var(--ink-faint);">Chỉ Giám đốc mới quản lý được mật khẩu và bật/tắt đăng nhập.</p>
       `}
     </div>
+    ` : ''}
 
-    <div class="section-title">Cài đặt ứng dụng<span class="rule"></span></div>
-    <div class="card">
-      <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 12px;">Tạo icon ngoài màn hình chính để mở app nhanh như app thật, chạy ngoại tuyến.</p>
-      <button class="btn btn-gold btn-block" onclick="App.installApp()">📲 Tạo icon màn hình chính</button>
-    </div>
-
-    <div class="section-title">Sao lưu dữ liệu<span class="rule"></span></div>
+    ${isOpen('backup') ? `
+    <div class="section-title" style="margin-top:22px;">💾 Sao lưu dữ liệu<span class="rule"></span></div>
     <div class="card">
       <p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 12px;">Dữ liệu lưu ngay trên máy này — nên xuất file thường xuyên để không mất khi đổi máy hoặc xoá bộ nhớ trình duyệt.</p>
       ${isDirector() ? `
@@ -2734,9 +2893,7 @@ function renderSettings(){
       </div>
       <input type="file" id="importFile" accept="application/json" style="display:none" onchange="App.importData(this.files[0])">
     </div>
-
     ${isDirector() ? `
-    <div class="section-title">Tự động sao lưu vào thư mục<span class="rule"></span></div>
     <div class="card">
       ${backupDirHandle ? `
         <p style="font-size:12.5px;color:var(--teal);margin:0 0 10px;font-weight:600;">✓ Đang tự động lưu file "${BACKUP_FILE_NAME}" mỗi khi có thay đổi.</p>
@@ -2748,9 +2905,10 @@ function renderSettings(){
       <p style="font-size:11px;color:var(--ink-faint);margin:12px 0 0;">⚠️ Chỉ chạy được trên Chrome/Edge máy tính (giới hạn chung của mọi trình duyệt di động). Trên điện thoại, dùng nút "Xuất dữ liệu" ở trên.</p>
     </div>
     ` : ''}
+    ` : ''}
 
-    ${isDirector() ? `
-    <div class="section-title">Vùng nguy hiểm<span class="rule"></span></div>
+    ${isOpen('danger') ? `
+    <div class="section-title" style="margin-top:22px;">⚠️ Vùng nguy hiểm<span class="rule"></span></div>
     <div class="card">
       <p style="font-size:12px;color:var(--ink-soft);margin:0 0 10px;">Các thao tác dưới đây <b>không thể hoàn tác</b>. Nên xuất file sao lưu trước.</p>
       <button class="btn btn-outline btn-sm btn-block" style="margin-bottom:6px;color:var(--red);border-color:var(--red);" onclick="App.openModal('wipeAttendanceForm')">🗑 Xoá điểm danh của 1 lớp...</button>
@@ -2761,7 +2919,7 @@ function renderSettings(){
     </div>
     ` : ''}
 
-    <div class="section-title">Tác giả phần mềm<span class="rule"></span></div>
+    <div class="section-title" style="margin-top:22px;">Tác giả phần mềm<span class="rule"></span></div>
     <div class="card" style="text-align:center;">
       <div style="display:flex;justify-content:center;margin-bottom:12px;">
         <div class="author-avatar" style="background-image:url('${AUTHOR_PHOTO_FIXED}');"></div>
@@ -2795,6 +2953,7 @@ function renderModal(){
   if(m.type==='expenseForm') return modalExpenseForm(m.id);
   if(m.type==='classDayDetail') return modalClassDayDetail(m.classId, m.date);
   if(m.type==='wipeAttendanceForm') return modalWipeAttendanceForm();
+  if(m.type==='classMessage') return modalClassMessage(m.id);
   if(m.type==='importChoice') return modalImportChoice();
   return '';
 }
@@ -2828,6 +2987,10 @@ function modalClassForm(id, presetCategory){
           }).join('')
         }
       </div>
+    </div>
+    <div class="field-row">
+      <div class="field"><label>💬 Link nhóm Zalo</label><input id="f_zaloLink" type="text" value="${c?esc(c.zaloLink||''):''}" placeholder="VD: zalo.me/g/xxxxxx"></div>
+      <div class="field"><label>📘 Link nhóm Facebook</label><input id="f_facebookLink" type="text" value="${c?esc(c.facebookLink||''):''}" placeholder="VD: facebook.com/groups/xxx"></div>
     </div>
     <div class="field-row">
       <div class="field"><label>Lịch học (thứ trong tuần)</label><input id="f_schedule" type="text" value="${c?esc(c.schedule||''):''}" placeholder="VD: T3-T5"></div>
@@ -3798,6 +3961,8 @@ const App = {
     const endTime = document.getElementById('f_endTime').value;
     const sessionDuration = parseFloat(document.getElementById('f_duration').value) || 0;
     const room = document.getElementById('f_room').value.trim();
+    const zaloLink = normalizeUrl(document.getElementById('f_zaloLink').value.trim());
+    const facebookLink = normalizeUrl(document.getElementById('f_facebookLink').value.trim());
     const kyDefinitions = [1,2,3].map(i=>{
       const sEl = document.getElementById(`f_ky${i}_sessions`);
       const tEl = document.getElementById(`f_ky${i}_tuition`);
@@ -3814,10 +3979,10 @@ const App = {
     const tuition = resolvedDefs[0].tuition;
     if(id){
       const c = classById(id);
-      Object.assign(c,{name,category,teacherIds,assistantTeacherIds,schedule,startTime,endTime,sessionDuration,room,sessionsPerKy,tuition,kyDefinitions,updatedAt:nowISO()});
+      Object.assign(c,{name,category,teacherIds,assistantTeacherIds,schedule,startTime,endTime,sessionDuration,room,zaloLink,facebookLink,sessionsPerKy,tuition,kyDefinitions,updatedAt:nowISO()});
       delete c.teacherId;
     }else{
-      DB.classes.push({id:uid(), name, category, teacherIds, assistantTeacherIds, schedule, startTime, endTime, sessionDuration, room, sessionsPerKy, tuition, kyDefinitions, updatedAt:nowISO()});
+      DB.classes.push({id:uid(), name, category, teacherIds, assistantTeacherIds, schedule, startTime, endTime, sessionDuration, room, zaloLink, facebookLink, sessionsPerKy, tuition, kyDefinitions, updatedAt:nowISO()});
     }
     saveDB(); ST.modal=null; render();
   },
@@ -3861,6 +4026,10 @@ const App = {
       const newTeacher = {id:uid(), name, phone, hoursPerSession, ratePerSession, yearsExperience, education, instruments, photo, updatedAt:nowISO()};
       if(newPassword) newTeacher.password = newPassword;
       DB.teachers.push(newTeacher);
+      // GV moi them chua duoc gan lop nao -> se roi vao thu muc "Chua phu trach lop", tu mo san
+      // thu muc do de thay ngay giao vien vua them, tranh tuong nham la luu khong thanh cong.
+      if(!ST.collapsedTeacherTabCategories) ST.collapsedTeacherTabCategories = {};
+      ST.collapsedTeacherTabCategories['__unassigned'] = false;
     }
     pendingAvatarData = null;
     saveDB(); ST.modal=null; render();
@@ -3947,6 +4116,31 @@ const App = {
     const currentlyCollapsed = ST.collapsedClassCategories[catId] !== false;
     ST.collapsedClassCategories[catId] = currentlyCollapsed ? false : true;
     render();
+  },
+  toggleTeacherCategory(catId){
+    if(!ST.collapsedTeacherCategories) ST.collapsedTeacherCategories = {};
+    const currentlyCollapsed = ST.collapsedTeacherCategories[catId] !== false;
+    ST.collapsedTeacherCategories[catId] = currentlyCollapsed ? false : true;
+    render();
+  },
+  toggleTeacherTabCategory(catId){
+    if(!ST.collapsedTeacherTabCategories) ST.collapsedTeacherTabCategories = {};
+    const currentlyCollapsed = ST.collapsedTeacherTabCategories[catId] !== false;
+    ST.collapsedTeacherTabCategories[catId] = currentlyCollapsed ? false : true;
+    render();
+  },
+  toggleSettingsCategory(key){
+    if(!ST.collapsedSettingsCategories) ST.collapsedSettingsCategories = {};
+    const currentlyCollapsed = ST.collapsedSettingsCategories[key] !== false;
+    ST.collapsedSettingsCategories[key] = currentlyCollapsed ? false : true;
+    render();
+  },
+  openLeadershipSettings(){
+    pushNavSnapshot();
+    if(!ST.collapsedSettingsCategories) ST.collapsedSettingsCategories = {};
+    ST.collapsedSettingsCategories.leadership = false;
+    ST.tab = 'settings';
+    render(true);
   },
   printClassRosterOverview(){
     const classId = (ST.classRosterFilter && ST.classRosterFilter!=='all') ? ST.classRosterFilter : null;
@@ -4326,7 +4520,12 @@ const App = {
     saveDB(); render();
   },
 
-  setPostFilter(id){ ST.postFilter = id; render(); },
+  togglePostCategory(catId){
+    if(!ST.collapsedPostCategories) ST.collapsedPostCategories = {};
+    const currentlyCollapsed = ST.collapsedPostCategories[catId] !== false;
+    ST.collapsedPostCategories[catId] = currentlyCollapsed ? false : true;
+    render();
+  },
   savePost(id){
     const title = document.getElementById('f_postTitle').value.trim();
     if(!title){ alert('Vui lòng nhập tiêu đề'); return; }
@@ -4452,6 +4651,22 @@ const App = {
     sessionStorage.removeItem('ntam_unlocked');
     sessionStorage.removeItem('ntam_role');
     location.reload();
+  },
+  sendClassMessageToZalo(classId){
+    const c = classById(classId);
+    if(!c || !c.zaloLink) return;
+    const text = document.getElementById('f_classMsg').value.trim();
+    if(!text){ alert('Vui lòng nhập nội dung tin nhắn.'); return; }
+    ST.modal = null;
+    window.open(c.zaloLink, '_blank');
+    render();
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      navigator.clipboard.writeText(text)
+        .then(()=>alert('Đã sao chép tin nhắn — vào khung chat Zalo vừa mở và dán (Ctrl+V hoặc giữ tay) để gửi.'))
+        .catch(()=>alert('Không sao chép tự động được trên trình duyệt này — vui lòng copy thủ công nội dung:\n\n' + text));
+    }else{
+      alert('Trình duyệt không hỗ trợ sao chép tự động — vui lòng copy thủ công nội dung:\n\n' + text);
+    }
   },
   wipeClassAttendance(classId){
     if(!isDirector()){ alert('Chỉ Giám đốc mới có quyền xoá dữ liệu.'); return; }
