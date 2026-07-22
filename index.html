@@ -1680,7 +1680,13 @@ function renderClassAttendanceFolder(c, students, ym){
       <label>📅 Xem / điểm danh theo 1 ngày bất kỳ</label>
       <input type="date" onchange="if(this.value){ App.openClassDayDetail('${c.id}', this.value); this.value=''; }">
     </div>
-    ${students.length>0&&canPrint()?`<button class="btn btn-outline btn-block" style="margin-bottom:12px;" onclick="App.printClassAttendance('${c.id}')">🖨 In / Xuất PDF điểm danh ${monthLabel(ym).toLowerCase()}</button>`:''}
+    ${students.length>0&&canPrint()?`
+    <button class="btn btn-outline btn-block" style="margin-bottom:10px;" onclick="App.printClassAttendance('${c.id}')">🖨 In / Xuất PDF điểm danh ${monthLabel(ym).toLowerCase()}</button>
+    <div class="fab-row" style="margin-bottom:12px;">
+      <button class="btn btn-outline btn-sm" style="flex:1;" onclick="App.openPickStudentPrint('${c.id}')">🧑 In cá nhân</button>
+      <button class="btn btn-outline btn-sm" style="flex:1;" onclick="App.openPrintRange('class','${c.id}')">📆 In theo khoảng tự nhập</button>
+    </div>
+    `:''}
     <div class="attend-hint">Tích từng ngày học viên có mặt. Ô xám = đã xử lý qua "Điểm danh các lớp", khoá lại tại đây — quay lại đó để sửa. Dùng "Xem theo 1 ngày bất kỳ" ở trên để mở nhanh 1 ngày bất kỳ.</div>
     ${renderAttendanceTable(c, students, ym)}
   `;
@@ -2121,7 +2127,7 @@ function renderAttendanceTable(c, students, ym){
       }</td>`;
     }
     grandTotal += total;
-    return `<tr><td class="sticky-col"><div class="name-row" style="gap:6px;">${avatarHTML(s,18)}<span>${esc(s.name)}</span></div></td><td class="cls-col">${esc(c.name)}</td>${cells}<td class="total">${total}</td></tr>`;
+    return `<tr><td class="sticky-col"><div class="name-row" style="gap:6px;cursor:pointer;" onclick="App.openModal('studentForm','${s.id}','${c.id}')" title="Xem / sửa thông tin học viên">${avatarHTML(s,18)}<span style="text-decoration:underline;text-decoration-color:var(--line);">${esc(s.name)}</span></div></td><td class="cls-col" style="cursor:pointer;text-decoration:underline;text-decoration-color:var(--line);" onclick="App.openClass('${c.id}')" title="Quay lại lớp này">${esc(c.name)}</td>${cells}<td class="total">${total}</td></tr>`;
   }).join('');
 
   let footCells = '';
@@ -2394,7 +2400,7 @@ function modalKyOverrideForm(studentId, kyNumber){
 
 function modalPrintRange(kind, id){
   const nowYm = new Date().toISOString().slice(0,7);
-  const label = kind==='teacher' ? 'giáo viên' : 'học viên';
+  const label = kind==='teacher' ? 'giáo viên' : (kind==='class' ? 'lớp học' : 'học viên');
   return `<div class="overlay" onclick="App.closeModalBg(event)"><div class="modal" onclick="event.stopPropagation()">
     <h2>📆 In theo khoảng thời gian</h2>
     <p style="font-size:12.5px;color:var(--ink-soft);margin:-6px 0 14px;">Chọn tháng bắt đầu và kết thúc — bản in sẽ gồm đầy đủ dữ liệu ${label} trong suốt khoảng đó, kể cả khi kéo dài nhiều tháng liền.</p>
@@ -2405,6 +2411,26 @@ function modalPrintRange(kind, id){
     <div class="modal-actions">
       <button class="btn btn-outline" onclick="App.closeModal()">Huỷ</button>
       <button class="btn btn-primary" onclick="App.confirmPrintRange('${kind}','${id}')">🖨 In</button>
+    </div>
+  </div></div>`;
+}
+
+function modalPickStudentPrint(classId){
+  const c = classById(classId);
+  const students = studentsOfClass(classId);
+  return `<div class="overlay" onclick="App.closeModalBg(event)"><div class="modal" onclick="event.stopPropagation()">
+    <h2>🧑 In điểm danh cá nhân</h2>
+    <p style="font-size:12.5px;color:var(--ink-soft);margin:-6px 0 14px;">Chọn học viên trong lớp "${esc(c?c.name:'')}" để in bảng điểm danh riêng của học viên đó (tháng đang xem).</p>
+    ${students.length===0 ? `<div class="empty">Chưa có học viên trong lớp này</div>` : `
+    <div style="display:flex;flex-direction:column;gap:8px;max-height:50vh;overflow-y:auto;">
+      ${students.map(s=>`
+        <div class="list-item" style="cursor:pointer;" onclick="App.pickStudentForPrint('${s.id}')">
+          <div class="li-main"><div class="name-row">${avatarHTML(s,26)}<div class="name">${esc(s.name)}${s.nickname?` <span style="color:var(--ink-faint);font-weight:500;">(${esc(s.nickname)})</span>`:''}</div></div></div>
+          <span class="arrow">›</span>
+        </div>`).join('')}
+    </div>`}
+    <div class="modal-actions">
+      <button class="btn btn-outline" onclick="App.closeModal()">Đóng</button>
     </div>
   </div></div>`;
 }
@@ -2786,7 +2812,7 @@ function renderSettings(){
   const folders = [
     {key:'about', icon:'🏫', label:'Giới thiệu trung tâm', kind:'nav', show:true},
     {key:'leadership', icon:'👥', label:'Ban quản lý', kind:'expand', show:true, count:leaders.length},
-    {key:'finance', icon:'💵', label:'Thu chi', kind:'nav', show:canViewTuition()},
+    {key:'financeReport', icon:'💵', label:'Thu chi', kind:'nav', show:canViewTuition()},
     {key:'appSettings', icon:'⚙️', label:'Cài đặt ứng dụng', kind:'expand', show:true},
     {key:'security', icon:'🔐', label:'Bảo mật', kind:'expand', show:true},
     {key:'backup', icon:'💾', label:'Sao lưu dữ liệu', kind:'expand', show:true},
@@ -2948,6 +2974,7 @@ function renderModal(){
   if(m.type==='leaderForm') return modalLeaderForm(m.id);
   if(m.type==='postForm') return modalPostForm(m.id);
   if(m.type==='printRange') return modalPrintRange(m.classId, m.id);
+  if(m.type==='pickStudentPrint') return modalPickStudentPrint(m.classId);
   if(m.type==='kyOverrideForm') return modalKyOverrideForm(m.id, m.classId);
   if(m.type==='manageStudentsForm') return modalManageStudentsForm(m.id);
   if(m.type==='expenseForm') return modalExpenseForm(m.id);
@@ -3669,6 +3696,48 @@ function buildClassAttendancePrintHTML(classId, ym){
   </div>`;
 }
 
+function buildClassRangeAttendancePrintHTML(classId, fromYm, toYm){
+  const c = classById(classId);
+  const students = studentsOfClass(classId);
+  const months = monthsBetween(fromYm, toYm);
+  let grandTotalAll = 0;
+  const monthBlocks = months.map((ym, mi)=>{
+    const nd = daysInMonth(ym);
+    let theadDays = ''; for(let d=1; d<=nd; d++) theadDays += `<th class="num"><span class="th-wd">${WD[new Date(`${ym}-${String(d).padStart(2,'0')}T00:00:00`).getDay()]}</span>${d}</th>`;
+    let grandTotal = 0;
+    const bodyRows = students.map((s,i)=>{
+      let total = 0, cells = '';
+      for(let d=1; d<=nd; d++){
+        const dateStr = `${ym}-${String(d).padStart(2,'0')}`;
+        const present = isPresent(s.id, dateStr);
+        if(present) total++;
+        cells += `<td class="num">${present?'✓':''}</td>`;
+      }
+      grandTotal += total;
+      return `<tr><td>${i+1}</td><td>${esc(s.name)}</td>${cells}<td class="num"><b>${total}</b></td></tr>`;
+    }).join('');
+    grandTotalAll += grandTotal;
+    return `
+      <div style="font-weight:700;font-size:12.5px;text-transform:uppercase;letter-spacing:0.3px;margin:${mi===0?'0':'18px'} 0 8px;">${monthLabel(ym)}</div>
+      <table style="font-size:10px;">
+        <thead><tr><th>STT</th><th>Họ tên</th>${theadDays}<th>Tổng</th></tr></thead>
+        <tbody>${bodyRows || `<tr><td colspan="${nd+3}">Chưa có học viên</td></tr>`}</tbody>
+        <tfoot><tr><td colspan="2">TỔNG</td><td colspan="${nd}"></td><td class="num">${grandTotal}</td></tr></tfoot>
+      </table>`;
+  }).join('');
+  return `<div class="salary-doc">
+    <div class="rc-center">${esc(DB.centerName)}</div>${printCenterContactLine()}
+    <div class="rc-title">BẢNG ĐIỂM DANH — ${esc(c?c.name:'')}</div>
+    <div style="text-align:center;font-size:11px;color:#777;margin:-10px 0 14px;">Từ ${monthLabel(fromYm)} đến ${monthLabel(toYm)}</div>
+    ${monthBlocks}
+    <div class="rc-row" style="margin-top:14px;"><span>TỔNG CẢ GIAI ĐOẠN</span><b>${grandTotalAll}</b></div>
+    <div class="rc-sign">
+      <div>Người lập bảng<div class="rc-line">&nbsp;</div></div>
+      <div>Giám đốc trung tâm<div class="rc-line">&nbsp;</div></div>
+    </div>
+  </div>`;
+}
+
 function buildClassTuitionPrintHTML(classId){
   const c = classById(classId);
   const students = studentsOfClass(classId);
@@ -4157,6 +4226,13 @@ const App = {
   printAbout(){ printHTML(buildAboutPrintHTML(), 'portrait'); },
   printStudentProfile(studentId){ printHTML(buildStudentProfilePrintHTML(studentId), 'portrait'); },
   openPrintRange(kind, id){ ST.modal = {type:'printRange', id, classId:kind}; render(); },
+  openPickStudentPrint(classId){ ST.modal = {type:'pickStudentPrint', classId}; render(); },
+  pickStudentForPrint(studentId){
+    const ym = ST.classMonth;
+    ST.modal = null;
+    printHTML(buildStudentRangeAttendancePrintHTML(studentId, ym, ym), 'landscape');
+    render();
+  },
   confirmPrintRange(kind, id){
     const from = document.getElementById('pr_from').value;
     const to = document.getElementById('pr_to').value;
@@ -4165,6 +4241,8 @@ const App = {
     ST.modal = null;
     if(kind==='teacher'){
       printHTML(buildTeacherCalendarPrintHTML(id, from, to), 'portrait');
+    }else if(kind==='class'){
+      printHTML(buildClassRangeAttendancePrintHTML(id, from, to), 'landscape');
     }else{
       printHTML(buildStudentRangeAttendancePrintHTML(id, from, to), 'landscape');
     }
