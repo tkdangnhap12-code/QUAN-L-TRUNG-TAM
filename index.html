@@ -2401,9 +2401,19 @@ function modalKyOverrideForm(studentId, kyNumber){
 function modalPrintRange(kind, id){
   const nowYm = new Date().toISOString().slice(0,7);
   const label = kind==='teacher' ? 'giáo viên' : (kind==='class' ? 'lớp học' : 'học viên');
+  const classStudents = kind==='class' ? studentsOfClass(id) : [];
   return `<div class="overlay" onclick="App.closeModalBg(event)"><div class="modal" onclick="event.stopPropagation()">
     <h2>📆 In theo khoảng thời gian</h2>
     <p style="font-size:12.5px;color:var(--ink-soft);margin:-6px 0 14px;">Chọn tháng bắt đầu và kết thúc — bản in sẽ gồm đầy đủ dữ liệu ${label} trong suốt khoảng đó, kể cả khi kéo dài nhiều tháng liền.</p>
+    ${kind==='class' ? `
+    <div class="field">
+      <label>In cho</label>
+      <select id="pr_student">
+        <option value="">📚 Cả lớp (tất cả học viên)</option>
+        ${classStudents.map(s=>`<option value="${s.id}">🧑 ${esc(s.name)}${s.nickname?` (${esc(s.nickname)})`:''}</option>`).join('')}
+      </select>
+    </div>
+    ` : ''}
     <div class="field-row">
       <div class="field"><label>Từ tháng</label><input type="month" id="pr_from" value="${nowYm}"></div>
       <div class="field"><label>Đến tháng</label><input type="month" id="pr_to" value="${nowYm}"></div>
@@ -4242,7 +4252,13 @@ const App = {
     if(kind==='teacher'){
       printHTML(buildTeacherCalendarPrintHTML(id, from, to), 'portrait');
     }else if(kind==='class'){
-      printHTML(buildClassRangeAttendancePrintHTML(id, from, to), 'landscape');
+      const pickedStudentEl = document.getElementById('pr_student');
+      const pickedStudentId = pickedStudentEl ? pickedStudentEl.value : '';
+      if(pickedStudentId){
+        printHTML(buildStudentRangeAttendancePrintHTML(pickedStudentId, from, to), 'landscape');
+      }else{
+        printHTML(buildClassRangeAttendancePrintHTML(id, from, to), 'landscape');
+      }
     }else{
       printHTML(buildStudentRangeAttendancePrintHTML(id, from, to), 'landscape');
     }
