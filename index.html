@@ -309,6 +309,8 @@
   .sub-teacher-note{margin-top:7px;font-size:11.5px;padding:8px 9px;border-radius:8px;line-height:1.4;}
   .sub-teacher-note.credit{background:var(--teal-bg);color:var(--teal);}
   .sub-teacher-note.deduct{background:var(--red-bg);color:var(--red);}
+  .sub-pay-row{margin-top:8px;padding:9px 10px;background:var(--gold-bg);border-radius:9px;}
+  .sub-pay-row input{width:100%;padding:8px 10px;border:1.5px solid var(--gold);border-radius:8px;font-size:13px;font-family:var(--font-mono);background:var(--card);color:var(--ink);}
   .sub-earn-box{margin-top:10px;padding:10px 11px;background:var(--teal-bg);border-radius:11px;}
   .sub-earn-title{font-size:11px;font-weight:700;color:var(--teal);margin-bottom:6px;}
   .sub-earn-line{font-size:12px;color:var(--teal);line-height:1.6;}
@@ -816,6 +818,7 @@ window.addEventListener('beforeinstallprompt', (e)=>{
 /* ================= HELPERS ================= */
 function fmtHours(h){ h = Math.round(h*100)/100; return (h % 1 === 0) ? h.toFixed(0) : h.toFixed(2).replace(/0$/,''); }
 function fmtVND(n){ n = Math.round(Number(n)||0); return n.toLocaleString('vi-VN') + ' đ'; }
+function fmtNumberPlain(n){ return (Math.round(Number(n)||0)).toLocaleString('vi-VN'); }
 // Cho phép nhập số tiền theo cả 2 kiểu: "200000" hoặc "200.000" (dấu chấm phân cách hàng nghìn kiểu VN) —
 // bỏ hết dấu chấm/phẩy/khoảng trắng/chữ "đ" trước khi parse, tránh hiểu nhầm "200.000" thành số thập phân 200.
 function parseVNDInput(str){
@@ -1003,6 +1006,19 @@ function salarySessionsInMonth(tid, ym){
     if(s.substituteIsOther || s.substituteName) return false;
     return s.teacherId===tid;
   });
+}
+// Số tiền 1 buổi dạy trả cho giáo viên tid. Bình thường = đơn giá của tid. Nhưng nếu đây là buổi DẠY THAY
+// (tid là người dạy thay) và người dùng đã ghi số tiền tuỳ chỉnh (substitutePay) thì trả đúng số đó — giáo
+// viên gốc vẫn bị trừ đủ buổi này (không được cộng lương, xử lý sẵn trong salarySessionsInMonth ở trên).
+function sessionPayForTeacher(s, tid){
+  const t = teacherById(tid);
+  const isSubstituteHere = s.substituteTeacherId && s.substituteTeacherId===tid;
+  if(isSubstituteHere && s.substitutePay!=null) return Number(s.substitutePay)||0;
+  return Number((t&&t.ratePerSession)||0);
+}
+// Tổng lương của 1 giáo viên từ 1 danh sách buổi dạy (đã lọc bằng salarySessionsInMonth).
+function salaryFromSessions(sessions, tid){
+  return sessions.reduce((sum,s)=> sum + sessionPayForTeacher(s, tid), 0);
 }
 function daysInMonth(ym){ const [y,m]=ym.split('-').map(Number); return new Date(y,m,0).getDate(); }
 function monthLabel(ym){ const [y,m]=ym.split('-'); return `Tháng ${parseInt(m)} / ${y}`; }
@@ -1271,7 +1287,7 @@ function renderDashboard(){
 
   const teacherRows = (isRestrictedToOwnTeacher() ? DB.teachers.filter(t=>t.id===currentTeacherId()) : DB.teachers).map(t=>{
     const sess = salarySessionsInMonth(t.id, ym);
-    return {t, count:sess.length, hours:sess.reduce((a,s)=>a+Number(s.hours||0),0), salary: sess.length * Number(t.ratePerSession||0)};
+    return {t, count:sess.length, hours:sess.reduce((a,s)=>a+Number(s.hours||0),0), salary: salaryFromSessions(sess, t.id)};
   }).sort((a,b)=>b.hours-a.hours);
   const totalSalaryMonth = teacherRows.reduce((a,r)=>a+r.salary,0);
 
@@ -1680,13 +1696,7 @@ function renderClassAttendanceFolder(c, students, ym){
       <label>📅 Xem / điểm danh theo 1 ngày bất kỳ</label>
       <input type="date" onchange="if(this.value){ App.openClassDayDetail('${c.id}', this.value); this.value=''; }">
     </div>
-    ${students.length>0&&canPrint()?`
-    <button class="btn btn-outline btn-block" style="margin-bottom:10px;" onclick="App.printClassAttendance('${c.id}')">🖨 In / Xuất PDF điểm danh ${monthLabel(ym).toLowerCase()}</button>
-    <div class="fab-row" style="margin-bottom:12px;">
-      <button class="btn btn-outline btn-sm" style="flex:1;" onclick="App.openPickStudentPrint('${c.id}')">🧑 In cá nhân</button>
-      <button class="btn btn-outline btn-sm" style="flex:1;" onclick="App.openPrintRange('class','${c.id}')">📆 In theo khoảng tự nhập</button>
-    </div>
-    `:''}
+    ${students.length>0&&canPrint()?`<button class="btn btn-outline btn-block" style="margin-bottom:12px;" onclick="App.printClassAttendance('${c.id}')">🖨 In / Xuất PDF điểm danh ${monthLabel(ym).toLowerCase()}</button>`:''}
     <div class="attend-hint">Tích từng ngày học viên có mặt. Ô xám = đã xử lý qua "Điểm danh các lớp", khoá lại tại đây — quay lại đó để sửa. Dùng "Xem theo 1 ngày bất kỳ" ở trên để mở nhanh 1 ngày bất kỳ.</div>
     ${renderAttendanceTable(c, students, ym)}
   `;
@@ -1928,7 +1938,7 @@ function renderTeacherDetail(){
   const totalHours = sessions.reduce((a,s)=>a+Number(s.hours||0),0);
   const salarySessions = salarySessionsInMonth(t.id, ym);
   const sessionCount = salarySessions.length;
-  const totalSalary = sessionCount * Number(t.ratePerSession||0);
+  const totalSalary = salaryFromSessions(salarySessions, t.id);
   const nd = daysInMonth(ym);
 
   const checkedDates = [...new Set(sessions.map(s=>s.date))].sort();
@@ -1986,7 +1996,12 @@ function renderTeacherDetail(){
                 </optgroup>`:''}
               </select>
               ${subMode==='other' ? `<input type="text" value="${esc(s.substituteName||'')}" placeholder="Tên giáo viên dạy thay" onchange="App.setSubstituteName('${s.id}', this.value)" style="margin-top:6px;">` : ''}
-              ${subT ? `<div class="sub-teacher-note credit">🔄 Dạy thay: <b>${esc(subT.name)}</b> — buổi này tự chuyển sang lương của ${esc(subT.name)}.</div>` : ''}
+              ${subT ? `<div class="sub-teacher-note credit">🔄 Dạy thay: <b>${esc(subT.name)}</b> — buổi này chuyển sang lương của ${esc(subT.name)}.</div>
+              <div class="sub-pay-row">
+                <label style="font-size:12px;color:var(--ink-soft);font-weight:600;">Số tiền trả ${esc(subT.name)} cho buổi này:</label>
+                <input type="text" inputmode="numeric" value="${s.substitutePay!=null?fmtNumberPlain(s.substitutePay):''}" placeholder="${fmtNumberPlain(Number((teacherById(s.teacherId)||{}).ratePerSession)||0)} (mặc định)" onchange="App.setSubstitutePay('${s.id}', this.value)" style="margin-top:4px;">
+                <div style="font-size:11px;color:var(--ink-faint);margin-top:4px;">${s.substitutePay!=null ? `Đang trả tuỳ chỉnh — GV gốc (${esc((teacherById(s.teacherId)||{}).name)||'—'}) vẫn bị trừ đủ ${fmtVND(Number((teacherById(s.teacherId)||{}).ratePerSession)||0)}.` : 'Để trống = trả đủ theo đơn giá của giáo viên dạy thay.'}</div>
+              </div>` : ''}
               ${subMode==='other' ? `<div class="sub-teacher-note deduct">🚫 Trừ lương buổi này — dạy thay: <b>${s.substituteName?esc(s.substituteName):'(chưa nhập tên)'}</b> (ngoài hệ thống, không cộng lương cho ai).</div>` : ''}
             </div>`;
           }).join('')}
@@ -2029,18 +2044,19 @@ function renderTeacherDetail(){
       <button class="btn btn-outline" onclick="App.openPrintRange('teacher','${t.id}')">📆 Theo khoảng</button>
     </div>`:''}
     <div class="card" style="margin-bottom:16px;">
-      <div style="font-size:11px;font-weight:700;color:var(--ink-soft);margin-bottom:2px;">${sessionCount} buổi × ${fmtVND(t.ratePerSession||0)}/buổi = ${fmtVND(totalSalary)}</div>
+      <div style="font-size:11px;font-weight:700;color:var(--ink-soft);margin-bottom:2px;">${sessionCount} buổi · Tổng lương = ${fmtVND(totalSalary)}</div>
       ${(()=>{
         const covering = salarySessions.filter(s=>s.teacherId!==t.id);
         if(covering.length===0) return '';
-        const rate = Number(t.ratePerSession||0);
         return `
         <div class="sub-earn-box">
           <div class="sub-earn-title">📌 Ghi chú dạy thay (đã cộng vào lương ở trên)</div>
           ${covering.map(s=>{
             const cls = classById(s.classId);
             const orig = teacherById(s.teacherId);
-            return `<div class="sub-earn-line">+ ${fmtVND(rate)} — dạy thay lớp <b>${esc(cls?cls.name:'—')}</b> thay <b>${esc(orig?orig.name:'giáo viên khác')}</b> — ngày ${fmtDateVN(s.date)}</div>`;
+            const pay = sessionPayForTeacher(s, t.id);
+            const custom = s.substitutePay!=null;
+            return `<div class="sub-earn-line">+ ${fmtVND(pay)}${custom?' <span style="color:var(--gold);">(tuỳ chỉnh)</span>':''} — dạy thay lớp <b>${esc(cls?cls.name:'—')}</b> thay <b>${esc(orig?orig.name:'giáo viên khác')}</b> — ngày ${fmtDateVN(s.date)}</div>`;
           }).join('')}
         </div>`;
       })()}
@@ -2127,7 +2143,7 @@ function renderAttendanceTable(c, students, ym){
       }</td>`;
     }
     grandTotal += total;
-    return `<tr><td class="sticky-col"><div class="name-row" style="gap:6px;cursor:pointer;" onclick="App.openModal('studentForm','${s.id}','${c.id}')" title="Xem / sửa thông tin học viên">${avatarHTML(s,18)}<span style="text-decoration:underline;text-decoration-color:var(--line);">${esc(s.name)}</span></div></td><td class="cls-col" style="cursor:pointer;text-decoration:underline;text-decoration-color:var(--line);" onclick="App.openClass('${c.id}')" title="Quay lại lớp này">${esc(c.name)}</td>${cells}<td class="total">${total}</td></tr>`;
+    return `<tr><td class="sticky-col"><div class="name-row" style="gap:6px;">${avatarHTML(s,18)}<span>${esc(s.name)}</span></div></td><td class="cls-col">${esc(c.name)}</td>${cells}<td class="total">${total}</td></tr>`;
   }).join('');
 
   let footCells = '';
@@ -2202,7 +2218,7 @@ function renderSalaryTable(){
     const sess = salarySessionsInMonth(t.id, ym);
     const count = sess.length;
     const hours = sess.reduce((a,s)=>a+Number(s.hours||0),0);
-    const salary = count * Number(t.ratePerSession||0);
+    const salary = salaryFromSessions(sess, t.id);
     return {t, count, hours, salary};
   });
   const total = rows.reduce((a,r)=>a+r.salary,0);
@@ -2400,20 +2416,10 @@ function modalKyOverrideForm(studentId, kyNumber){
 
 function modalPrintRange(kind, id){
   const nowYm = new Date().toISOString().slice(0,7);
-  const label = kind==='teacher' ? 'giáo viên' : (kind==='class' ? 'lớp học' : 'học viên');
-  const classStudents = kind==='class' ? studentsOfClass(id) : [];
+  const label = kind==='teacher' ? 'giáo viên' : 'học viên';
   return `<div class="overlay" onclick="App.closeModalBg(event)"><div class="modal" onclick="event.stopPropagation()">
     <h2>📆 In theo khoảng thời gian</h2>
     <p style="font-size:12.5px;color:var(--ink-soft);margin:-6px 0 14px;">Chọn tháng bắt đầu và kết thúc — bản in sẽ gồm đầy đủ dữ liệu ${label} trong suốt khoảng đó, kể cả khi kéo dài nhiều tháng liền.</p>
-    ${kind==='class' ? `
-    <div class="field">
-      <label>In cho</label>
-      <select id="pr_student">
-        <option value="">📚 Cả lớp (tất cả học viên)</option>
-        ${classStudents.map(s=>`<option value="${s.id}">🧑 ${esc(s.name)}${s.nickname?` (${esc(s.nickname)})`:''}</option>`).join('')}
-      </select>
-    </div>
-    ` : ''}
     <div class="field-row">
       <div class="field"><label>Từ tháng</label><input type="month" id="pr_from" value="${nowYm}"></div>
       <div class="field"><label>Đến tháng</label><input type="month" id="pr_to" value="${nowYm}"></div>
@@ -2421,26 +2427,6 @@ function modalPrintRange(kind, id){
     <div class="modal-actions">
       <button class="btn btn-outline" onclick="App.closeModal()">Huỷ</button>
       <button class="btn btn-primary" onclick="App.confirmPrintRange('${kind}','${id}')">🖨 In</button>
-    </div>
-  </div></div>`;
-}
-
-function modalPickStudentPrint(classId){
-  const c = classById(classId);
-  const students = studentsOfClass(classId);
-  return `<div class="overlay" onclick="App.closeModalBg(event)"><div class="modal" onclick="event.stopPropagation()">
-    <h2>🧑 In điểm danh cá nhân</h2>
-    <p style="font-size:12.5px;color:var(--ink-soft);margin:-6px 0 14px;">Chọn học viên trong lớp "${esc(c?c.name:'')}" để in bảng điểm danh riêng của học viên đó (tháng đang xem).</p>
-    ${students.length===0 ? `<div class="empty">Chưa có học viên trong lớp này</div>` : `
-    <div style="display:flex;flex-direction:column;gap:8px;max-height:50vh;overflow-y:auto;">
-      ${students.map(s=>`
-        <div class="list-item" style="cursor:pointer;" onclick="App.pickStudentForPrint('${s.id}')">
-          <div class="li-main"><div class="name-row">${avatarHTML(s,26)}<div class="name">${esc(s.name)}${s.nickname?` <span style="color:var(--ink-faint);font-weight:500;">(${esc(s.nickname)})</span>`:''}</div></div></div>
-          <span class="arrow">›</span>
-        </div>`).join('')}
-    </div>`}
-    <div class="modal-actions">
-      <button class="btn btn-outline" onclick="App.closeModal()">Đóng</button>
     </div>
   </div></div>`;
 }
@@ -2491,7 +2477,7 @@ function renderFinanceReport(){
   const salaryByTeacher = DB.teachers.map(t=>{
     let sess = [];
     months.forEach(ym=>{ sess = sess.concat(salarySessionsInMonth(t.id, ym)); });
-    return { t, count: sess.length, amount: sess.length * Number(t.ratePerSession||0) };
+    return { t, count: sess.length, amount: salaryFromSessions(sess, t.id) };
   }).filter(r=>r.amount>0);
   const totalSalary = salaryByTeacher.reduce((a,r)=>a+r.amount, 0);
 
@@ -2661,7 +2647,7 @@ function buildFinanceReportPrintHTML(fromYm, toYm){
   const salaryByTeacher = DB.teachers.map(t=>{
     let sess = [];
     months.forEach(ym=>{ sess = sess.concat(salarySessionsInMonth(t.id, ym)); });
-    return { t, count: sess.length, amount: sess.length * Number(t.ratePerSession||0) };
+    return { t, count: sess.length, amount: salaryFromSessions(sess, t.id) };
   }).filter(r=>r.amount>0);
   const totalSalary = salaryByTeacher.reduce((a,r)=>a+r.amount, 0);
 
@@ -2822,7 +2808,7 @@ function renderSettings(){
   const folders = [
     {key:'about', icon:'🏫', label:'Giới thiệu trung tâm', kind:'nav', show:true},
     {key:'leadership', icon:'👥', label:'Ban quản lý', kind:'expand', show:true, count:leaders.length},
-    {key:'financeReport', icon:'💵', label:'Thu chi', kind:'nav', show:canViewTuition()},
+    {key:'finance', icon:'💵', label:'Thu chi', kind:'nav', show:canViewTuition()},
     {key:'appSettings', icon:'⚙️', label:'Cài đặt ứng dụng', kind:'expand', show:true},
     {key:'security', icon:'🔐', label:'Bảo mật', kind:'expand', show:true},
     {key:'backup', icon:'💾', label:'Sao lưu dữ liệu', kind:'expand', show:true},
@@ -2984,7 +2970,6 @@ function renderModal(){
   if(m.type==='leaderForm') return modalLeaderForm(m.id);
   if(m.type==='postForm') return modalPostForm(m.id);
   if(m.type==='printRange') return modalPrintRange(m.classId, m.id);
-  if(m.type==='pickStudentPrint') return modalPickStudentPrint(m.classId);
   if(m.type==='kyOverrideForm') return modalKyOverrideForm(m.id, m.classId);
   if(m.type==='manageStudentsForm') return modalManageStudentsForm(m.id);
   if(m.type==='expenseForm') return modalExpenseForm(m.id);
@@ -3591,7 +3576,7 @@ function buildSalaryPrintHTML(ym){
     const sess = salarySessionsInMonth(t.id, ym);
     const count = sess.length;
     const hours = sess.reduce((a,s)=>a+Number(s.hours||0),0);
-    const salary = count * Number(t.ratePerSession||0);
+    const salary = salaryFromSessions(sess, t.id);
     return {t, count, hours, salary};
   });
   const total = rows.reduce((a,r)=>a+r.salary,0);
@@ -3706,48 +3691,6 @@ function buildClassAttendancePrintHTML(classId, ym){
   </div>`;
 }
 
-function buildClassRangeAttendancePrintHTML(classId, fromYm, toYm){
-  const c = classById(classId);
-  const students = studentsOfClass(classId);
-  const months = monthsBetween(fromYm, toYm);
-  let grandTotalAll = 0;
-  const monthBlocks = months.map((ym, mi)=>{
-    const nd = daysInMonth(ym);
-    let theadDays = ''; for(let d=1; d<=nd; d++) theadDays += `<th class="num"><span class="th-wd">${WD[new Date(`${ym}-${String(d).padStart(2,'0')}T00:00:00`).getDay()]}</span>${d}</th>`;
-    let grandTotal = 0;
-    const bodyRows = students.map((s,i)=>{
-      let total = 0, cells = '';
-      for(let d=1; d<=nd; d++){
-        const dateStr = `${ym}-${String(d).padStart(2,'0')}`;
-        const present = isPresent(s.id, dateStr);
-        if(present) total++;
-        cells += `<td class="num">${present?'✓':''}</td>`;
-      }
-      grandTotal += total;
-      return `<tr><td>${i+1}</td><td>${esc(s.name)}</td>${cells}<td class="num"><b>${total}</b></td></tr>`;
-    }).join('');
-    grandTotalAll += grandTotal;
-    return `
-      <div style="font-weight:700;font-size:12.5px;text-transform:uppercase;letter-spacing:0.3px;margin:${mi===0?'0':'18px'} 0 8px;">${monthLabel(ym)}</div>
-      <table style="font-size:10px;">
-        <thead><tr><th>STT</th><th>Họ tên</th>${theadDays}<th>Tổng</th></tr></thead>
-        <tbody>${bodyRows || `<tr><td colspan="${nd+3}">Chưa có học viên</td></tr>`}</tbody>
-        <tfoot><tr><td colspan="2">TỔNG</td><td colspan="${nd}"></td><td class="num">${grandTotal}</td></tr></tfoot>
-      </table>`;
-  }).join('');
-  return `<div class="salary-doc">
-    <div class="rc-center">${esc(DB.centerName)}</div>${printCenterContactLine()}
-    <div class="rc-title">BẢNG ĐIỂM DANH — ${esc(c?c.name:'')}</div>
-    <div style="text-align:center;font-size:11px;color:#777;margin:-10px 0 14px;">Từ ${monthLabel(fromYm)} đến ${monthLabel(toYm)}</div>
-    ${monthBlocks}
-    <div class="rc-row" style="margin-top:14px;"><span>TỔNG CẢ GIAI ĐOẠN</span><b>${grandTotalAll}</b></div>
-    <div class="rc-sign">
-      <div>Người lập bảng<div class="rc-line">&nbsp;</div></div>
-      <div>Giám đốc trung tâm<div class="rc-line">&nbsp;</div></div>
-    </div>
-  </div>`;
-}
-
 function buildClassTuitionPrintHTML(classId){
   const c = classById(classId);
   const students = studentsOfClass(classId);
@@ -3777,18 +3720,18 @@ function buildTeacherCalendarPrintHTML(teacherId, fromYm, toYm){
   sessions.sort((a,b)=>a.date.localeCompare(b.date));
   const dayCount = new Set(sessions.map(s=>s.date)).size;
   const totalHours = sessions.reduce((a,s)=>a+Number(s.hours||0),0);
-  const salary = sessions.length * Number((t&&t.ratePerSession)||0);
+  const salary = salaryFromSessions(sessions, teacherId);
   const rows = sessions.map(s=>{
     const c = classById(s.classId);
     const isCovering = s.teacherId!==teacherId; // buổi này vốn của giáo viên khác, mình dạy thay nên được cộng lương
     return `<tr><td>${fmtDateVN(s.date)}${isCovering?' *':''}</td><td>${esc(c?c.name:'—')}</td><td class="num">${fmtHours(s.hours)}</td></tr>`;
   }).join('');
   const hasCovering = sessions.some(s=>s.teacherId!==teacherId);
-  const rate = Number((t&&t.ratePerSession)||0);
   const coveringNotes = sessions.filter(s=>s.teacherId!==teacherId).map(s=>{
     const cls = classById(s.classId);
     const orig = teacherById(s.teacherId);
-    return `<div class="rc-row"><span>${fmtDateVN(s.date)} — dạy thay lớp ${esc(cls?cls.name:'—')} thay ${esc(orig?orig.name:'giáo viên khác')}</span><b>+${fmtVND(rate)}</b></div>`;
+    const pay = sessionPayForTeacher(s, teacherId);
+    return `<div class="rc-row"><span>${fmtDateVN(s.date)} — dạy thay lớp ${esc(cls?cls.name:'—')} thay ${esc(orig?orig.name:'giáo viên khác')}</span><b>+${fmtVND(pay)}</b></div>`;
   }).join('');
   const titleRange = isRange ? `${monthLabel(fromYm)} ĐẾN ${monthLabel(toYm).toUpperCase()}` : monthLabel(fromYm).toUpperCase();
   return `<div class="salary-doc">
@@ -4236,13 +4179,6 @@ const App = {
   printAbout(){ printHTML(buildAboutPrintHTML(), 'portrait'); },
   printStudentProfile(studentId){ printHTML(buildStudentProfilePrintHTML(studentId), 'portrait'); },
   openPrintRange(kind, id){ ST.modal = {type:'printRange', id, classId:kind}; render(); },
-  openPickStudentPrint(classId){ ST.modal = {type:'pickStudentPrint', classId}; render(); },
-  pickStudentForPrint(studentId){
-    const ym = ST.classMonth;
-    ST.modal = null;
-    printHTML(buildStudentRangeAttendancePrintHTML(studentId, ym, ym), 'landscape');
-    render();
-  },
   confirmPrintRange(kind, id){
     const from = document.getElementById('pr_from').value;
     const to = document.getElementById('pr_to').value;
@@ -4251,14 +4187,6 @@ const App = {
     ST.modal = null;
     if(kind==='teacher'){
       printHTML(buildTeacherCalendarPrintHTML(id, from, to), 'portrait');
-    }else if(kind==='class'){
-      const pickedStudentEl = document.getElementById('pr_student');
-      const pickedStudentId = pickedStudentEl ? pickedStudentEl.value : '';
-      if(pickedStudentId){
-        printHTML(buildStudentRangeAttendancePrintHTML(pickedStudentId, from, to), 'landscape');
-      }else{
-        printHTML(buildClassRangeAttendancePrintHTML(id, from, to), 'landscape');
-      }
     }else{
       printHTML(buildStudentRangeAttendancePrintHTML(id, from, to), 'landscape');
     }
@@ -4554,6 +4482,7 @@ const App = {
     }else{
       s.substituteTeacherId = value; s.substituteName = ''; s.substituteIsOther = false;
     }
+    delete s.substitutePay; // đổi/bỏ giáo viên dạy thay thì xoá số tiền tuỳ chỉnh cũ (nếu có)
     saveDB(); render();
   },
   setSubstituteName(sessionId, value){
@@ -4562,6 +4491,18 @@ const App = {
     s.substituteName = value.trim();
     s.substituteTeacherId = null;
     s.substituteIsOther = true;
+    delete s.substitutePay;
+    saveDB(); render();
+  },
+  setSubstitutePay(sessionId, value){
+    const s = DB.sessions.find(x=>x.id===sessionId);
+    if(!s) return;
+    const raw = (value||'').trim();
+    if(raw===''){
+      delete s.substitutePay; // để trống = trả đủ theo đơn giá GV dạy thay (mặc định)
+    }else{
+      s.substitutePay = parseVNDInput(raw);
+    }
     saveDB(); render();
   },
 
